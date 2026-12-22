@@ -37,6 +37,7 @@ export component MainWindow inherits Window {
     callback seek-to(float);
     callback seek-by(int);
     callback volume-changed(float);
+    callback playback-event();
 
     property <length> row-height: 48px;
     property <color> canvas: root.dark ? #121417 : #f7f4ee;
@@ -85,6 +86,7 @@ export component MainWindow inherits Window {
                 search := LineEdit {
                     horizontal-stretch: 1;
                     placeholder-text: "Suchen";
+                    accessible-label: "Suchen";
                     edited(text) => {
                         root.selected = 0;
                         root.filter-edited(text);
@@ -106,6 +108,11 @@ export component MainWindow inherits Window {
 
             list-keys := FocusScope {
                 vertical-stretch: 1;
+                accessible-role: list;
+                accessible-label: "Stücke";
+                accessible-item-count: root.tracks.length;
+                // The rows are drawn, not focused, so the list speaks the selection.
+                accessible-value: root.tracks.length == 0 ? root.empty-label : root.tracks[root.selected].title + ", " + root.tracks[root.selected].artist;
 
                 key-pressed(event) => {
                     if (search.has-focus && event.text == Key.Escape) {
@@ -157,6 +164,14 @@ export component MainWindow inherits Window {
 
                         for track[index] in root.tracks: TouchArea {
                             height: root.row-height;
+                            accessible-role: list-item;
+                            accessible-label: track.title + ", " + track.artist;
+                            accessible-item-index: index;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: index == root.selected;
+                            accessible-action-default => {
+                                root.play-index(index);
+                            }
                             clicked => {
                                 root.selected = index;
                                 root.play-index(index);

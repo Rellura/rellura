@@ -19,8 +19,9 @@ package `gstreamer1` does not ship the headers.
 
 A new sink opens a new pipeline. The gap is allowed. `Transport::route_changed`
 reports `counts_as_gapless: false`. A gapless soak passes only when the underrun
-count is zero and no route change was recorded. Underruns come from the sink's
-underrun signal, not from a timer.
+count is zero and no route change was recorded. Underruns are measured on the
+recorded output, not from a timer: on PipeWire `pulsesink` reports none, not even
+after a stall of three seconds.
 
 The 150 ms budget until the first sample applies to the short buffer class.
 The Bluetooth buffer class has its own measurement and does not inherit that target.
@@ -43,9 +44,21 @@ event from a replaced track is ignored.
 `crates/engine-gst/tests/playback.rs` compares captured samples across the join,
 including a change from 44.1 to 96 kHz.
 
-Not covered yet: sink loss and return, the underrun count, and the two-hour soak
-on real output. `Transport` and `GaplessRecord` hold those rules, but no pipeline
-signal feeds them.
+## Losing the output
+
+When a device disappears, the sound server moves the stream to the next one. The
+player pauses instead, so pulled headphones do not continue on the speakers.
+
+- The device is back and is the default again: playback resumes.
+- The user presses play before that: playback uses the current default.
+- The sound server itself fails: the track stays loaded and is opened again on
+  the next play. No track is skipped, because none is to blame.
+- No sound server at all: reported, instead of playing into a discarding sink.
+
+An analog jack is a port of a card that stays present. Pulling it is not noticed.
+
+`scripts/test-output-loss.sh` checks this on a private sound server, and
+`scripts/soak.sh` runs the endurance test there. Neither touches the real one.
 
 ## Build
 

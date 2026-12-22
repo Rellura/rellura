@@ -116,7 +116,10 @@ impl<D: Deck> Controller<D> {
         }
         match self.deck.snapshot().state {
             PlaybackState::Playing => self.note(self.deck.pause()),
-            PlaybackState::Paused => self.note(self.deck.resume()),
+            PlaybackState::Paused => {
+                self.problem = None;
+                self.note(self.deck.resume());
+            }
             PlaybackState::Empty | PlaybackState::Idle | PlaybackState::Error => {
                 self.problem = None;
                 self.play_current();
@@ -183,6 +186,14 @@ impl<D: Deck> Controller<D> {
                     self.note_track(index, &message);
                 }
                 self.play_follower()
+            }
+            EventKind::OutputLost { output } => {
+                self.problem = Some(format!("Tonausgabe getrennt: {output}"));
+                true
+            }
+            EventKind::OutputReturned => {
+                self.problem = None;
+                true
             }
             // A follower can be named just after a very short track ran out.
             EventKind::Finished => self.play_follower(),
@@ -420,6 +431,21 @@ mod tests {
             ["play a then -", "pause", "resume", "play a then -"]
         );
         assert!(!Controller::new(FakeDeck::default()).toggle());
+    }
+
+    #[test]
+    fn a_lost_output_keeps_the_track_and_says_so_until_it_plays_again() {
+        let mut c = playing(&["a", "b"], 0);
+        c.on_event(started(1, "a"));
+        let lost = EventKind::OutputLost {
+            output: "USB".into(),
+        };
+        assert!(c.on_event(event(1, lost)));
+        assert_eq!(at(&c), "a");
+        assert_eq!(c.problem(), Some("Tonausgabe getrennt: USB"));
+        c.on_event(event(1, EventKind::OutputReturned));
+        assert_eq!(c.problem(), None);
+        assert_eq!(log(&c), ["play a then b"]);
     }
 
     #[test]

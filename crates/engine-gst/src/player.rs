@@ -10,7 +10,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, Sender, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
@@ -20,12 +20,18 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use player_core::{Nanoseconds, PlaybackState, TrackId, Transport};
 
+use crate::outputs::{read_devices, OutputChange, OutputWatch};
+
 const REQUEST_LIMIT: usize = 64;
 /// Position is read at most thirty times a second, and only while playing.
 const POSITION_INTERVAL: gst::ClockTime = gst::ClockTime::from_mseconds(34);
 /// A failed preload can swallow the end of the current track. Without progress
 /// for this long, the track is treated as finished.
 const DRAIN_LIMIT: Duration = Duration::from_millis(700);
+
+/// A change can be announced a moment before the list shows it. The list is read
+/// at once and again after this.
+const OUTPUTS_SETTLE: Duration = Duration::from_millis(200);
 
 /// Something the pipeline can open. The URI may expire, so it is never identity.
 #[derive(Clone, PartialEq, Eq)]
@@ -80,6 +86,11 @@ pub enum EventKind {
     Failed { id: TrackId, message: String },
     /// The preloaded track failed. The current track keeps playing.
     NextFailed { id: TrackId, message: String },
+    /// The output went away while a track played. Playback is paused, so the
+    /// music does not move to another output by itself.
+    OutputLost { output: String },
+    /// The same output is back and playback went on.
+    OutputReturned,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -92,6 +103,8 @@ pub struct PlayerSnapshot {
     pub length: Nanoseconds,
     /// GStreamer plugin that decodes the current track.
     pub decoder: Option<String>,
+    /// Name of the output, when the sound server tells.
+    pub output: Option<String>,
     /// From the play request to a prerolled sink.
     pub start_latency: Option<Duration>,
 }
@@ -105,6 +118,7 @@ impl Default for PlayerSnapshot {
             position: Nanoseconds::default(),
             length: Nanoseconds::default(),
             decoder: None,
+            output: None,
             start_latency: None,
         }
     }
@@ -155,6 +169,7 @@ impl Player {
             .map_err(|_| PlayerError("playbin3 is not a pipeline".to_owned()))?;
         // Without this, embedded cover art opens a video window.
         pipeline.set_property_from_str("flags", "audio+soft-volume");
+        let system_output = matches!(output, Output::System);
         if let Output::Description(text) = output {
             let sink = gst::parse::bin_from_description(&text, true)
                 .map_err(|e| PlayerError(e.to_string()))?;
@@ -165,6 +180,11 @@ impl Player {
             .ok_or_else(|| PlayerError("the pipeline has no bus".to_owned()))?;
         let slots = Arc::new(Mutex::new(Slots::default()));
         connect_about_to_finish(&pipeline, &slots);
+
+        let outputs_changed = Arc::new(AtomicBool::new(system_output));
+        let monitor = system_output
+            .then(|| watch_devices(&bus, &outputs_changed))
+            .transpose()?;
 
         let (requests, inbox) = sync_channel(REQUEST_LIMIT);
         let snapshot = Arc::new(Mutex::new(PlayerSnapshot::default()));
@@ -184,6 +204,11 @@ impl Player {
             volume: 1.0,
             requested_at: None,
             draining: None,
+            parked: None,
+            monitor,
+            outputs_changed,
+            outputs_settle_at: None,
+            outputs: OutputWatch::default(),
         };
         let thread = std::thread::Builder::new()
             .name("playback".to_owned())
@@ -265,6 +290,24 @@ impl Drop for Player {
     }
 }
 
+/// The monitor reports on its own threads. They only raise a flag and wake the
+/// playback thread, which then reads the list itself.
+fn watch_devices(
+    bus: &gst::Bus,
+    changed: &Arc<AtomicBool>,
+) -> Result<gst::DeviceMonitor, PlayerError> {
+    let monitor = gst::DeviceMonitor::new();
+    monitor.add_filter(Some("Audio/Sink"), None);
+    let (bus, changed) = (bus.clone(), changed.clone());
+    monitor.bus().set_sync_handler(move |_, _| {
+        changed.store(true, Ordering::Release);
+        wake(&bus);
+        gst::BusSyncReply::Drop
+    });
+    monitor.start().map_err(|e| PlayerError(e.to_string()))?;
+    Ok(monitor)
+}
+
 fn wake(bus: &gst::Bus) {
     // A flushing bus rejects the message. The worker drains requests after it flushes.
     let _ = bus.post(gst::message::Application::new(gst::Structure::new_empty(
@@ -309,6 +352,13 @@ struct Drain {
     since: Instant,
 }
 
+/// What to restore after the output itself failed and the pipeline was closed.
+struct Parked {
+    next: Option<Media>,
+    position: Nanoseconds,
+    announced: bool,
+}
+
 struct Worker {
     pipeline: gst::Pipeline,
     bus: gst::Bus,
@@ -329,6 +379,12 @@ struct Worker {
     requested_at: Option<Instant>,
     /// Set after a failed preload, see [`DRAIN_LIMIT`].
     draining: Option<Drain>,
+    parked: Option<Parked>,
+    /// Only for the system output.
+    monitor: Option<gst::DeviceMonitor>,
+    outputs_changed: Arc<AtomicBool>,
+    outputs_settle_at: Option<Instant>,
+    outputs: OutputWatch,
 }
 
 impl Worker {
@@ -337,12 +393,27 @@ impl Worker {
             while let Ok(request) = self.inbox.try_recv() {
                 if matches!(request, Request::Quit) {
                     self.halt(gst::State::Null);
+                    if let Some(monitor) = &self.monitor {
+                        monitor.stop();
+                    }
                     return;
                 }
                 self.handle_request(request);
             }
-            let playing = self.transport.state() == PlaybackState::Playing;
-            let message = self.bus.timed_pop(playing.then_some(POSITION_INTERVAL));
+            if self.outputs_changed.swap(false, Ordering::Acquire) {
+                self.check_outputs();
+                self.outputs_settle_at = Some(Instant::now() + OUTPUTS_SETTLE);
+            } else if self
+                .outputs_settle_at
+                .is_some_and(|at| Instant::now() >= at)
+            {
+                self.outputs_settle_at = None;
+                self.check_outputs();
+            }
+            // Without a reason to look again, sleep until something happens.
+            let poll = self.transport.state() == PlaybackState::Playing
+                || self.outputs_settle_at.is_some();
+            let message = self.bus.timed_pop(poll.then_some(POSITION_INTERVAL));
             if let Some(message) = message {
                 self.handle_message(&message);
             }
@@ -373,8 +444,9 @@ impl Worker {
             }
             Request::Resume => match (self.transport.state(), self.current.clone()) {
                 (PlaybackState::Paused, _) => {
+                    self.accept_output();
                     self.transport.play();
-                    self.set_state(gst::State::Playing);
+                    self.play_pipeline();
                 }
                 // Played to the end or failed: play the same track again.
                 (PlaybackState::Idle | PlaybackState::Error, Some(media)) => {
@@ -399,6 +471,8 @@ impl Worker {
 
     fn start(&mut self, media: Media, next: Option<Media>, at: Option<Nanoseconds>) {
         self.halt(gst::State::Ready);
+        self.accept_output();
+        self.parked = None;
         self.announce = true;
         {
             let mut slots = lock(&self.slots);
@@ -429,18 +503,87 @@ impl Worker {
 
     /// Opens the current track again, when its source is already gone or the
     /// pipeline fell over because of the follower.
-    fn reopen(&mut self, next: Option<Media>, at: Nanoseconds) {
+    fn reopen(&mut self, next: Option<Media>, at: Nanoseconds, announced: bool) {
         let Some(media) = self.current.clone() else {
             return;
         };
         let paused = self.transport.state() == PlaybackState::Paused;
-        let announced = self.started;
         self.start(media, next, Some(at));
         self.announce = !announced;
         if paused {
             self.transport.pause();
             self.set_state(gst::State::Paused);
         }
+    }
+
+    /// Starts the pipeline, and opens it again first if the output had failed.
+    fn play_pipeline(&mut self) {
+        match self.parked.take() {
+            Some(parked) => self.reopen(parked.next, parked.position, parked.announced),
+            None => self.set_state(gst::State::Playing),
+        }
+    }
+
+    /// The user wants sound now, on whatever output there is.
+    fn accept_output(&mut self) {
+        if !self.transport.sink_present() {
+            self.outputs.accept();
+            self.transport.sink_returned();
+        }
+    }
+
+    fn check_outputs(&mut self) {
+        let Some(monitor) = &self.monitor else {
+            return;
+        };
+        let change = self.outputs.observe(&read_devices(monitor), Instant::now());
+        lock(&self.snapshot).output = self.outputs.name().map(str::to_owned);
+        let was_playing = self.transport.state() == PlaybackState::Playing;
+        match change {
+            Some(OutputChange::Lost(output)) => {
+                self.transport.sink_lost();
+                if was_playing {
+                    self.set_state(gst::State::Paused);
+                    self.publish_state();
+                    self.emit(EventKind::OutputLost { output });
+                }
+            }
+            Some(OutputChange::Returned) => {
+                self.transport.sink_returned();
+                if self.transport.state() == PlaybackState::Playing && !was_playing {
+                    self.play_pipeline();
+                    self.publish_state();
+                    self.emit(EventKind::OutputReturned);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The sink reported an error. The track is not to blame, so it stays loaded.
+    fn output_failed(&mut self, message: String) {
+        if self.parked.is_some() || self.current.is_none() {
+            return;
+        }
+        let next = {
+            let mut slots = lock(&self.slots);
+            let armed = if self.handed_over(&slots) {
+                slots.expected.pop_back()
+            } else {
+                slots.next.take()
+            };
+            self.replacement.take().unwrap_or(armed)
+        };
+        let parked = Parked {
+            next,
+            position: lock(&self.snapshot).position,
+            announced: self.started || !self.announce,
+        };
+        self.halt(gst::State::Null);
+        self.parked = Some(parked);
+        self.transport.sink_lost();
+        self.publish_state();
+        self.emit(EventKind::OutputLost { output: message });
     }
 
     /// Whether the follower already left [`Slots::next`] for the pipeline.
@@ -488,10 +631,15 @@ impl Worker {
                 .then(|| slots.expected.back().cloned())
         };
         let to = Nanoseconds::from_nanos(to.get().max(0));
+        if let Some(parked) = &mut self.parked {
+            parked.position = to;
+            lock(&self.snapshot).position = to;
+            return;
+        }
         if let Some(armed) = handed_over {
             // The pipeline already left this track's source. Open it again.
             let next = self.replacement.take().unwrap_or(armed);
-            self.reopen(next, to);
+            self.reopen(next, to, self.started);
         } else {
             self.seek_pipeline(to);
         }
@@ -524,7 +672,11 @@ impl Worker {
             MessageView::DurationChanged(_) => self.refresh_length(),
             MessageView::Error(error) => {
                 let text = error.error().to_string();
-                self.failed(text);
+                if message.src().is_some_and(is_audio_sink) {
+                    self.output_failed(text);
+                } else {
+                    self.failed(text);
+                }
             }
             _ => return,
         }
@@ -532,6 +684,10 @@ impl Worker {
     }
 
     fn stream_started(&mut self) {
+        if self.monitor.is_some() && plays_into_nothing(&self.pipeline) {
+            self.output_failed("no audio output".to_owned());
+            return;
+        }
         let Some(media) = lock(&self.slots).expected.pop_front() else {
             return;
         };
@@ -615,7 +771,7 @@ impl Worker {
                 });
             } else {
                 // A file that cannot be opened drags the whole pipeline down.
-                self.reopen(follower, position);
+                self.reopen(follower, position, self.started);
             }
             self.emit(EventKind::NextFailed {
                 id: next.id,
@@ -686,6 +842,24 @@ impl Worker {
 
 fn nanoseconds(time: gst::ClockTime) -> Nanoseconds {
     Nanoseconds::from_nanos(i64::try_from(time.nseconds()).unwrap_or(i64::MAX))
+}
+
+fn is_audio_sink(source: &gst::Object) -> bool {
+    source
+        .downcast_ref::<gst::Element>()
+        .and_then(|element| element.factory())
+        .and_then(|factory| factory.metadata("klass").map(str::to_owned))
+        .is_some_and(|klass| klass.contains("Sink") && klass.contains("Audio"))
+}
+
+/// Without a sound server GStreamer falls back to a sink that discards samples.
+fn plays_into_nothing(pipeline: &gst::Pipeline) -> bool {
+    pipeline
+        .iterate_recurse()
+        .into_iter()
+        .flatten()
+        .filter_map(|element| element.factory())
+        .any(|factory| factory.name() == "fakesink")
 }
 
 /// Cargo cannot see host plugins, so the one that decodes is recorded here.

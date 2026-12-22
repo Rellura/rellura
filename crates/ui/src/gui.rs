@@ -81,6 +81,9 @@ impl App {
             ui.set_now_album(track.album.as_str().into());
         }
         ui.set_playing(playing);
+        if let Some(output) = &snapshot.output {
+            ui.set_device(output.as_str().into());
+        }
         ui.set_loading(snapshot.loading);
         ui.set_length_text(clock(snapshot.length).into());
         ui.set_seekable(
@@ -165,6 +168,7 @@ pub fn run_gui(database: &Path) -> ExitCode {
     ui.set_total(i32::try_from(catalog.len()).unwrap_or(i32::MAX));
     ui.set_status(notice.into());
 
+    let events = forward_events(&ui, events);
     let app = Rc::new(RefCell::new(App {
         catalog,
         shown: Vec::new(),
@@ -181,6 +185,25 @@ pub fn run_gui(database: &Path) -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+/// Wakes the window for every event. The refresh timer rests while paused, and a
+/// returning output has to be noticed then as well.
+fn forward_events(ui: &MainWindow, events: Receiver<Event>) -> Receiver<Event> {
+    let (sender, forwarded) = channel();
+    let ui = ui.as_weak();
+    std::thread::spawn(move || {
+        while let Ok(event) = events.recv() {
+            let woken = sender.send(event).is_ok()
+                && ui
+                    .upgrade_in_event_loop(|ui| ui.invoke_playback_event())
+                    .is_ok();
+            if !woken {
+                break;
+            }
+        }
+    });
+    forwarded
 }
 
 fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
@@ -219,6 +242,11 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
                 app.borrow_mut().filter(&ui, text.as_str());
             }
         }
+    });
+    ui.on_playback_event({
+        let act = act.clone();
+        // The refresh that follows every action takes the event.
+        move || act(&|_, _| {})
     });
     ui.on_play_index({
         let act = act.clone();

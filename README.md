@@ -18,7 +18,7 @@ do not. Slint needs fontconfig; without `fontconfig-devel`, run
 ## What is gated
 
 `player-core::ui_gate_open` opens after the everyday route scenarios. A two-hour
-soak on one sink does not open it. That soak has not been run on real output yet.
+soak on one sink does not open it.
 
 `NativeExclusive` holds when the sink caps equal the source caps and the graph
 has no resampler, volume, equalizer, or ReplayGain element.
@@ -62,4 +62,6 @@ Space pauses, `n` and `p` change the track, left and right seek ten seconds,
 
 ```sh
 sh scripts/check.sh
+sh scripts/test-output-loss.sh   # unplugs outputs on a private sound server
+sh scripts/soak.sh 120 30        # two hours of 30-second tracks, silent
 ```
