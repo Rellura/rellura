@@ -153,6 +153,13 @@ impl Transport {
         }
     }
 
+    /// The loaded track could not be played. It stays loaded, so the window can name it.
+    pub fn fail(&mut self) {
+        self.preloaded = None;
+        self.resume = None;
+        self.state = PlaybackState::Error;
+    }
+
     pub fn stop(&mut self) {
         self.current = None;
         self.preloaded = None;
@@ -212,6 +219,18 @@ mod tests {
         assert_eq!(transport.natural_end(), EndKind::Gapless);
         assert_eq!(transport.state(), PlaybackState::Playing);
         assert_eq!(transport.current().map(TrackId::as_str), Some("b"));
+    }
+
+    #[test]
+    fn a_failure_keeps_the_track_and_a_new_load_clears_it() {
+        let mut transport = Transport::new();
+        transport.load(TrackId::new("a"));
+        transport.play();
+        transport.fail();
+        assert_eq!(transport.state(), PlaybackState::Error);
+        assert_eq!(transport.current().map(TrackId::as_str), Some("a"));
+        transport.load(TrackId::new("b"));
+        assert_eq!(transport.state(), PlaybackState::Idle);
     }
 
     #[test]

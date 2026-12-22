@@ -8,6 +8,7 @@ rust-version.workspace = true
 description = "GStreamer launch adapter and the audio mailbox"
 
 [dependencies]
+gstreamer = "0.25"
 player-core = { path = "../core" }
 
 [lints.rust]

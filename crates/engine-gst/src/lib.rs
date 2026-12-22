@@ -10,9 +10,11 @@
 
 mod launch;
 mod mailbox;
+mod player;
 
 pub use launch::{
     dither_for, exclusive_proof_holds, graph_elements, launch_args, run_launch, spawn_launch,
     LaunchError, SinkElement,
 };
 pub use mailbox::{step, Command, Engine, EngineSnapshot, TWO_HOUR_TRACKS};
+pub use player::{Event, EventKind, Media, Output, Player, PlayerError, PlayerSnapshot};
