@@ -27,7 +27,7 @@ fn unplug() {
 }
 
 fn plug_in() {
-    shell("pactl load-module module-null-sink sink_name=usb sink_properties=device.description=USB >/dev/null");
+    shell("pactl load-module module-null-sink sink_name=usb \"sink_properties=device.description=USB device.bus=usb\" >/dev/null");
 }
 
 struct Song(PathBuf);
@@ -254,4 +254,34 @@ fn a_stream_that_is_kept_on_the_speakers_stays_silent() {
     assert_eq!(player.snapshot().position, held);
     player.resume().unwrap();
     wait_until(&player, "plays on request", |s| s.position > held);
+}
+
+/// Headphones that are switched off can stay listed after the server moved on.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
+    only_on_a_private_server();
+    let song = Song::new("left");
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    player.play(song.media("a"), None).unwrap();
+    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    wait_until(&player, "plays on USB", |s| {
+        s.output.as_deref() == Some("USB") && s.position.get() > 300_000_000
+    });
+    let speakers = Listener::on("speakers");
+    std::thread::sleep(Duration::from_millis(300));
+    shell("pactl set-default-sink speakers");
+    assert!(matches!(next_event(&events), EventKind::OutputLost { .. }));
+    std::thread::sleep(Duration::from_millis(300));
+    let leaked = speakers.loud();
+    println!("{leaked} samples on the speakers before the pause");
+    std::thread::sleep(Duration::from_millis(1200));
+    unplug();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(speakers.loud(), leaked, "played on after the loss");
+    assert_eq!(player.snapshot().state, PlaybackState::Paused);
+    plug_in();
+    shell("pactl set-default-sink usb");
+    assert_eq!(next_event(&events), EventKind::OutputReturned);
 }

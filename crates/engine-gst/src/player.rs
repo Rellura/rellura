@@ -12,7 +12,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, Sender, SyncSender, TrySendError};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -103,6 +103,15 @@ pub enum EventKind {
     OutputElsewhere { output: String },
 }
 
+/// `GST_DEBUG=player-outputs:5` prints every look at the devices.
+static CAT: LazyLock<gst::DebugCategory> = LazyLock::new(|| {
+    gst::DebugCategory::new(
+        "player-outputs",
+        gst::DebugColorFlags::empty(),
+        Some("Where the music is heard"),
+    )
+});
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerSnapshot {
     pub generation: u64,
@@ -192,6 +201,14 @@ impl Player {
         connect_about_to_finish(&pipeline, &slots);
 
         let outputs_changed = Arc::new(AtomicBool::new(system_output));
+        if system_output {
+            // The sink tells when the server moves the stream.
+            let (bus, changed) = (bus.clone(), outputs_changed.clone());
+            pipeline.connect_deep_notify(Some("current-device"), move |_, _, _| {
+                changed.store(true, Ordering::Release);
+                wake(&bus);
+            });
+        }
         let monitor = system_output
             .then(|| watch_devices(&bus, &outputs_changed))
             .transpose()?;
@@ -560,7 +577,7 @@ impl Worker {
     fn accept_output(&mut self) {
         self.returning = None;
         if !self.transport.sink_present() {
-            self.outputs.accept();
+            self.outputs.accept(Instant::now());
             self.transport.sink_returned();
         }
     }
@@ -569,9 +586,19 @@ impl Worker {
         let Some(monitor) = &self.monitor else {
             return;
         };
-        let change = self.outputs.observe(&read_devices(monitor), Instant::now());
-        lock(&self.snapshot).output = self.outputs.name().map(str::to_owned);
+        let (devices, now) = (read_devices(monitor), Instant::now());
         let was_playing = self.transport.state() == PlaybackState::Playing;
+        let stream = was_playing.then(|| stream_device(&self.pipeline)).flatten();
+        let change = self.outputs.observe(&devices, now).or_else(|| {
+            stream
+                .as_deref()
+                .and_then(|key| self.outputs.observe_stream(key, &devices, now))
+        });
+        gst::debug!(
+            CAT,
+            "stream on {stream:?}, change {change:?}, devices {devices:?}"
+        );
+        lock(&self.snapshot).output = self.outputs.name().map(str::to_owned);
         match change {
             Some(OutputChange::Lost(output)) => {
                 self.returning = None;
@@ -623,6 +650,8 @@ impl Worker {
                 self.returning = None;
                 self.transport.sink_returned();
                 self.set_state(gst::State::Playing);
+                // Look once more, to note where the stream is from now on.
+                self.outputs_changed.store(true, Ordering::Release);
                 self.publish_state();
                 self.emit(EventKind::OutputReturned);
             }

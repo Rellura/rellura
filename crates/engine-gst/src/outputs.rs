@@ -4,6 +4,7 @@
 //! When a device disappears, the sound server moves the stream to the next one.
 //! Pulled headphones would continue on the speakers, so the player has to notice.
 
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use gstreamer as gst;
@@ -13,6 +14,14 @@ use gstreamer::prelude::*;
 /// Within this time the two belong together.
 const LEAVING: Duration = Duration::from_millis(500);
 
+/// A device that appeared this recently took over because it was plugged in,
+/// not because another one failed.
+const ARRIVING: Duration = Duration::from_secs(5);
+
+/// After the user plays on elsewhere, the lost device can take this long to go,
+/// and the stream to leave it. That is not another loss.
+const SETTLING: Duration = Duration::from_secs(2);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutputDevice {
     /// Stable while the device exists. The name on screen is not unique.
@@ -21,6 +30,8 @@ pub(crate) struct OutputDevice {
     pub is_default: bool,
     /// How many device sources list it. See [`read_devices`].
     pub listed_by: usize,
+    /// Bluetooth or USB, so it can be switched off or pulled at any time.
+    pub removable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,26 +46,50 @@ pub(crate) struct OutputWatch {
     /// The default before the current one, and when it stopped being it.
     left: Option<(OutputDevice, Instant)>,
     /// Set from the loss until the device is back or the user plays on.
-    lost: Option<OutputDevice>,
+    lost: Option<Lost>,
+    /// When each present device was first seen. Those of the first look have no time.
+    seen: HashMap<String, Option<Instant>>,
+    /// Where the stream was heard last.
+    stream: Option<OutputDevice>,
+    /// The lost device the user chose to play on without. See [`SETTLING`].
+    abandoned: Option<(String, Instant)>,
+}
+
+#[derive(Debug)]
+struct Lost {
+    device: OutputDevice,
+    /// The fewest sources that listed it since the loss.
+    remaining: usize,
+    /// Another device was the default since the loss.
+    replaced: bool,
+}
+
+fn listed_by(key: &str, devices: &[OutputDevice]) -> usize {
+    devices
+        .iter()
+        .find(|known| known.key == key)
+        .map_or(0, |known| known.listed_by)
 }
 
 /// A device is gone as soon as one source drops it, because another may never do so.
 fn is_gone(device: &OutputDevice, devices: &[OutputDevice]) -> bool {
-    let listed_by = devices
-        .iter()
-        .find(|known| known.key == device.key)
-        .map_or(0, |known| known.listed_by);
-    listed_by < device.listed_by
+    listed_by(&device.key, devices) < device.listed_by
 }
 
 impl OutputWatch {
     /// Compares the devices with the last look. `now` is passed in for the tests.
     pub fn observe(&mut self, devices: &[OutputDevice], now: Instant) -> Option<OutputChange> {
+        self.note_arrivals(devices, now);
         let default = devices.iter().find(|device| device.is_default).cloned();
-        if let Some(lost) = &self.lost {
+        if let Some(lost) = &mut self.lost {
             // Only as the default again: a device that is merely present would
-            // leave the music on the speakers.
-            let back = default.as_ref().is_some_and(|d| d.key == lost.key);
+            // leave the music on the speakers. A source can also keep a dead device
+            // as an outdated default, so something must have changed since the loss.
+            let listed = listed_by(&lost.device.key, devices);
+            let is_default = default.as_ref().is_some_and(|d| d.key == lost.device.key);
+            let back = is_default && (lost.replaced || listed > lost.remaining);
+            lost.remaining = lost.remaining.min(listed);
+            lost.replaced |= default.is_some() && !is_default;
             self.default = default;
             return back.then(|| {
                 self.lost = None;
@@ -71,11 +106,19 @@ impl OutputWatch {
             .chain(left.iter().map(|(device, _)| device))
             .find(|device| is_gone(device, devices))
             .cloned();
-        if let Some(gone) = gone {
-            self.default = default;
-            let name = gone.name.clone();
-            self.lost = Some(gone);
-            return Some(OutputChange::Lost(name));
+        // Headphones that are switched off can stay listed for a while after the
+        // server moved on. Waiting for them to go would play on the speakers.
+        let left_behind = previous.as_ref().filter(|old| {
+            old.removable
+                && default
+                    .as_ref()
+                    .is_some_and(|new| new.key != old.key && !self.is_arriving(&new.key, now))
+        });
+        let lost = gone
+            .or_else(|| left_behind.cloned())
+            .filter(|device| self.was_heard_on(device, now));
+        if let Some(gone) = lost {
+            return Some(self.lose(gone, default, devices));
         }
         self.left = match (previous, &default) {
             (Some(old), Some(new)) if old.key != new.key => Some((old, now)),
@@ -90,9 +133,84 @@ impl OutputWatch {
         None
     }
 
+    /// Compares where the stream is heard with the last look. This holds even when
+    /// the list of devices is outdated. Only for a stream that plays.
+    pub fn observe_stream(
+        &mut self,
+        key: &str,
+        devices: &[OutputDevice],
+        now: Instant,
+    ) -> Option<OutputChange> {
+        if self.is_abandoned(key, now) {
+            return None;
+        }
+        self.abandoned = None;
+        let here = devices.iter().find(|device| device.key == key).cloned();
+        let before = self.stream.take();
+        self.stream = here;
+        let before = before.filter(|old| old.key != key && old.removable)?;
+        if self.lost.is_some() || self.is_arriving(key, now) {
+            return None;
+        }
+        let default = self.default.take();
+        Some(self.lose(before, default, devices))
+    }
+
+    /// Losing a device matters only when the music was on it. Unknown counts as yes.
+    fn was_heard_on(&self, device: &OutputDevice, now: Instant) -> bool {
+        !self.is_abandoned(&device.key, now)
+            && self
+                .stream
+                .as_ref()
+                .is_none_or(|stream| stream.key == device.key)
+    }
+
+    fn is_abandoned(&self, key: &str, now: Instant) -> bool {
+        self.abandoned
+            .as_ref()
+            .is_some_and(|(old, since)| old == key && now.duration_since(*since) < SETTLING)
+    }
+
+    fn lose(
+        &mut self,
+        device: OutputDevice,
+        default: Option<OutputDevice>,
+        devices: &[OutputDevice],
+    ) -> OutputChange {
+        let name = device.name.clone();
+        self.lost = Some(Lost {
+            remaining: listed_by(&device.key, devices),
+            replaced: default.as_ref().is_some_and(|d| d.key != device.key),
+            device,
+        });
+        self.default = default;
+        self.stream = None;
+        OutputChange::Lost(name)
+    }
+
+    fn note_arrivals(&mut self, devices: &[OutputDevice], now: Instant) {
+        let first_look = self.seen.is_empty();
+        self.seen
+            .retain(|key, _| devices.iter().any(|device| device.key == *key));
+        for device in devices {
+            self.seen
+                .entry(device.key.clone())
+                .or_insert((!first_look).then_some(now));
+        }
+    }
+
+    fn is_arriving(&self, key: &str, now: Instant) -> bool {
+        self.seen
+            .get(key)
+            .copied()
+            .flatten()
+            .is_some_and(|since| now.duration_since(since) < ARRIVING)
+    }
+
     /// The user plays on whatever is the default now.
-    pub fn accept(&mut self) {
-        self.lost = None;
+    pub fn accept(&mut self, now: Instant) {
+        self.abandoned = self.lost.take().map(|lost| (lost.device.key, now));
+        self.stream = None;
     }
 
     /// Key of the current default.
@@ -145,10 +263,20 @@ pub(crate) fn read_devices(monitor: &gst::DeviceMonitor) -> Vec<OutputDevice> {
                 name: device.display_name().to_string(),
                 is_default: properties.get::<bool>("is-default").unwrap_or(false),
                 listed_by: 1,
+                removable: is_removable(&properties),
             }),
         }
     }
     found
+}
+
+fn is_removable(properties: &gst::StructureRef) -> bool {
+    let is = |field: &str, values: &[&str]| {
+        properties
+            .get::<String>(field)
+            .is_ok_and(|value| values.contains(&value.as_str()))
+    };
+    is("device.bus", &["usb", "bluetooth"]) || is("device.api", &["bluez5"])
 }
 
 #[cfg(test)]
@@ -163,6 +291,7 @@ mod tests {
                 name: key.to_uppercase(),
                 is_default: *key == default,
                 listed_by: *listed_by,
+                removable: key.starts_with("bt"),
             })
             .collect()
     }
@@ -252,11 +381,102 @@ mod tests {
         let mut watch = OutputWatch::default();
         watch.observe(&devices(&[("usb", 2), ("pc", 2)], "usb"), now);
         watch.observe(&devices(&[("pc", 2)], "pc"), now);
-        watch.accept();
+        watch.accept(now);
         assert_eq!(
             watch.observe(&devices(&[("usb", 1), ("pc", 2)], "usb"), now),
             None
         );
         assert_eq!(watch.name(), Some("USB"));
+    }
+
+    fn lost_bt() -> Option<OutputChange> {
+        Some(OutputChange::Lost("BT".into()))
+    }
+
+    #[test]
+    fn headphones_that_stay_listed_are_lost_when_the_default_moves_on() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        watch.observe(&devices(&[("bt", 2), ("pc", 2)], "bt"), now);
+        let moved = devices(&[("bt", 2), ("pc", 2)], "pc");
+        assert_eq!(watch.observe(&moved, now), lost_bt());
+        // They disappear seconds later, and come back.
+        let gone = devices(&[("pc", 2)], "pc");
+        assert_eq!(watch.observe(&gone, now + Duration::from_secs(4)), None);
+        let back = devices(&[("bt", 1), ("pc", 2)], "bt");
+        assert_eq!(
+            watch.observe(&back, now + Duration::from_secs(9)),
+            Some(OutputChange::Returned)
+        );
+    }
+
+    #[test]
+    fn an_outdated_default_is_not_taken_for_a_return() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        watch.observe(&devices(&[("bt", 2), ("pc", 2)], "bt"), now);
+        // One source drops the headphones, the other keeps them as the default.
+        let stale = devices(&[("bt", 1), ("pc", 2)], "bt");
+        assert_eq!(watch.observe(&stale, now), lost_bt());
+        assert_eq!(watch.observe(&stale, now), None);
+        assert_eq!(
+            watch.observe(&devices(&[("bt", 2), ("pc", 2)], "bt"), now),
+            Some(OutputChange::Returned)
+        );
+    }
+
+    #[test]
+    fn a_stream_that_leaves_the_headphones_is_enough() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        let list = devices(&[("bt", 2), ("pc", 2)], "bt");
+        watch.observe(&list, now);
+        assert_eq!(watch.observe_stream("bt", &list, now), None);
+        assert_eq!(watch.observe_stream("pc", &list, now), lost_bt());
+        assert_eq!(watch.observe_stream("pc", &list, now), None);
+    }
+
+    #[test]
+    fn a_device_that_was_just_plugged_in_may_take_over() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        watch.observe(&devices(&[("bt", 2)], "bt"), now);
+        watch.observe(&devices(&[("bt", 2), ("bt2", 1)], "bt"), now);
+        let soon = now + Duration::from_secs(1);
+        let list = devices(&[("bt", 2), ("bt2", 2)], "bt2");
+        assert_eq!(watch.observe(&list, soon), None);
+        assert_eq!(watch.observe_stream("bt2", &list, soon), None);
+    }
+
+    #[test]
+    fn a_late_disappearance_after_playing_on_is_no_second_loss() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        watch.observe(&devices(&[("bt", 2), ("pc", 2)], "bt"), now);
+        let stale = devices(&[("bt", 1), ("pc", 2)], "bt");
+        assert_eq!(watch.observe(&stale, now), lost_bt());
+        watch.accept(now);
+        // The server has not moved the stream yet.
+        assert_eq!(watch.observe(&stale, now), None);
+        assert_eq!(watch.observe_stream("bt", &stale, now), None);
+        let gone = devices(&[("pc", 2)], "pc");
+        assert_eq!(watch.observe(&gone, now), None);
+        // The speakers are where the music is now, so losing those counts again.
+        assert_eq!(watch.observe_stream("pc", &gone, now), None);
+        assert_eq!(
+            watch.observe(&devices(&[("hdmi", 2)], "hdmi"), now),
+            Some(OutputChange::Lost("PC".into()))
+        );
+    }
+
+    #[test]
+    fn music_moves_from_the_speakers_to_headphones_without_a_pause() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        watch.observe(&devices(&[("bt", 2), ("pc", 2)], "pc"), now);
+        let list = devices(&[("bt", 2), ("pc", 2)], "bt");
+        assert_eq!(watch.observe_stream("pc", &list, now), None);
+        assert_eq!(watch.observe(&list, now), None);
+        assert_eq!(watch.observe_stream("bt", &list, now), None);
     }
 }

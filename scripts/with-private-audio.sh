@@ -42,7 +42,7 @@ until pactl info > /dev/null 2>&1; do
   sleep 0.05
 done
 pactl load-module module-null-sink sink_name=speakers sink_properties=device.description=Speakers > /dev/null
-pactl load-module module-null-sink sink_name=usb sink_properties=device.description=USB > /dev/null
+pactl load-module module-null-sink sink_name=usb 'sink_properties=device.description=USB device.bus=usb' > /dev/null
 tries=0
 until pactl set-default-sink usb && [ "$(pactl get-default-sink)" = usb ]; do
   tries=$((tries + 1))
