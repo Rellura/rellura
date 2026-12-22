@@ -1,4 +1,4 @@
-import { LineEdit, ListView, Button } from "std-widgets.slint";
+import { LineEdit, ListView, Button, Slider } from "std-widgets.slint";
 
 export struct Track {
     artist: string,
@@ -20,6 +20,12 @@ export component MainWindow inherits Window {
     in-out property <string> device: "System";
     in-out property <string> status: "";
     in-out property <bool> playing: false;
+    in-out property <bool> loading: false;
+    in-out property <bool> seekable: false;
+    in-out property <bool> seeking: false;
+    in-out property <float> progress: 0;
+    in-out property <string> position-text: "0:00";
+    in-out property <string> length-text: "0:00";
     in-out property <int> total: 0;
     in-out property <string> empty-label: "Keine Stücke";
 
@@ -28,6 +34,9 @@ export component MainWindow inherits Window {
     callback play-index(int);
     callback next-track();
     callback previous-track();
+    callback seek-to(float);
+    callback seek-by(int);
+    callback volume-changed(float);
 
     property <length> row-height: 48px;
     property <color> canvas: root.dark ? #121417 : #f7f4ee;
@@ -122,6 +131,12 @@ export component MainWindow inherits Window {
                     } else if (event.text == "p") {
                         root.previous-track();
                         accept
+                    } else if (event.text == Key.LeftArrow) {
+                        root.seek-by(-10);
+                        accept
+                    } else if (event.text == Key.RightArrow) {
+                        root.seek-by(10);
+                        accept
                     } else if (event.text == "/") {
                         search.focus();
                         accept
@@ -213,7 +228,7 @@ export component MainWindow inherits Window {
                 font-size: 13px;
             }
             Text {
-                text: root.playing ? "läuft" : "gestoppt";
+                text: root.loading ? "lädt …" : (root.playing ? "läuft" : "angehalten");
                 color: root.accent;
                 font-size: 13px;
             }
@@ -222,6 +237,57 @@ export component MainWindow inherits Window {
                 color: root.quiet;
                 font-size: 12px;
                 wrap: word-wrap;
+            }
+
+            Slider {
+                minimum: 0;
+                maximum: 1;
+                step: 0.01;
+                value <=> root.progress;
+                enabled: root.seekable;
+                accessible-label: "Position";
+                // The refresh leaves the slider alone until the drag ends.
+                changed(value) => {
+                    root.seeking = true;
+                }
+                released(value) => {
+                    root.seeking = false;
+                    root.seek-to(value);
+                }
+            }
+
+            HorizontalLayout {
+                Text {
+                    text: root.position-text;
+                    color: root.quiet;
+                    font-size: 12px;
+                }
+                Text {
+                    text: root.length-text;
+                    color: root.quiet;
+                    font-size: 12px;
+                    horizontal-alignment: right;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Lautstärke";
+                    color: root.quiet;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                Slider {
+                    minimum: 0;
+                    maximum: 1;
+                    step: 0.05;
+                    value: 1;
+                    accessible-label: "Lautstärke";
+                    changed(value) => {
+                        root.volume-changed(value);
+                    }
+                }
             }
 
             HorizontalLayout {
@@ -247,7 +313,7 @@ export component MainWindow inherits Window {
             }
 
             Text {
-                text: "/ suchen    ↑↓ wählen    Enter spielt    Leertaste Pause    n / p";
+                text: "/ suchen    ↑↓ wählen    Enter spielt    Leertaste Pause    n / p    ←→ 10 s";
                 color: root.quiet;
                 font-size: 12px;
                 wrap: word-wrap;

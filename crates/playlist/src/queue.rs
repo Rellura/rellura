@@ -1,20 +1,37 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::m3u::Entry;
-
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Queue {
-    items: Vec<Entry>,
+/// Play order. It owns its items, so filtering a list on screen cannot change
+/// what plays next. Generic because playlists hold entries and the window holds
+/// library tracks; the order rules are the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queue<T> {
+    items: Vec<T>,
     cursor: Option<usize>,
 }
 
-impl Queue {
+// Written by hand: `derive(Default)` would demand `T: Default` for an empty queue.
+impl<T> Default for Queue<T> {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            cursor: None,
+        }
+    }
+}
+
+impl<T> Queue<T> {
     pub fn new() -> Self {
         Self::default()
     }
 
-    pub fn push(&mut self, entry: Entry) {
-        self.items.push(entry);
+    /// Replaces the order. A cursor past the end selects nothing.
+    pub fn from_items(items: Vec<T>, cursor: usize) -> Self {
+        let cursor = (cursor < items.len()).then_some(cursor);
+        Self { items, cursor }
+    }
+
+    pub fn push(&mut self, item: T) {
+        self.items.push(item);
         if self.cursor.is_none() {
             self.cursor = Some(0);
         }
@@ -28,35 +45,44 @@ impl Queue {
         self.items.is_empty()
     }
 
-    pub fn current(&self) -> Option<&Entry> {
+    pub fn position(&self) -> Option<usize> {
+        self.cursor
+    }
+
+    pub fn get(&self, index: usize) -> Option<&T> {
+        self.items.get(index)
+    }
+
+    pub fn current(&self) -> Option<&T> {
         self.cursor.and_then(|index| self.items.get(index))
     }
 
-    pub fn forward(&mut self) -> Option<&Entry> {
-        let index = self.cursor?;
-        let next = index.checked_add(1)?;
-        if next >= self.items.len() {
-            return None;
+    /// Moves the cursor. An index past the end leaves it where it is.
+    pub fn jump(&mut self, index: usize) -> Option<&T> {
+        if index < self.items.len() {
+            self.cursor = Some(index);
         }
-        self.cursor = Some(next);
-        self.items.get(next)
+        self.items.get(index)
     }
 
-    pub fn back(&mut self) -> Option<&Entry> {
-        let index = self.cursor?;
-        let previous = index.checked_sub(1)?;
-        self.cursor = Some(previous);
-        self.items.get(previous)
+    pub fn forward(&mut self) -> Option<&T> {
+        let next = self.cursor?.checked_add(1)?;
+        self.jump(next)
+    }
+
+    pub fn back(&mut self) -> Option<&T> {
+        let previous = self.cursor?.checked_sub(1)?;
+        self.jump(previous)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::m3u::{parse_m3u, Location};
+    use crate::m3u::{parse_m3u, Entry, Location};
     use std::path::Path;
 
-    fn queue_from(text: &str) -> Queue {
+    fn queue_from(text: &str) -> Queue<Entry> {
         let mut queue = Queue::new();
         for entry in parse_m3u(text, Path::new("/music")) {
             queue.push(entry);
@@ -83,5 +109,13 @@ mod tests {
             Some(Location::Path(path)) => assert_eq!(path, Path::new("/music/a.flac")),
             other => panic!("expected to step back, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_jump_past_the_end_keeps_the_cursor() {
+        let mut queue = Queue::from_items(vec!['a', 'b'], 1);
+        assert_eq!(queue.jump(7), None);
+        assert_eq!(queue.current(), Some(&'b'));
+        assert_eq!(Queue::from_items(vec!['a'], 3).current(), None);
     }
 }

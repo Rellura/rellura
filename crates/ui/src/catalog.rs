@@ -5,12 +5,24 @@
 //! Filtering runs here, off the audio process. The list widget only draws the
 //! rows that are on screen.
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ListedTrack {
     pub artist: String,
     pub album: String,
     pub title: String,
     pub path: String,
+}
+
+impl ListedTrack {
+    /// The title, or the file name for an untagged file.
+    #[must_use]
+    pub fn display_title(&self) -> &str {
+        if self.title.is_empty() {
+            self.path.rsplit('/').next().unwrap_or(&self.path)
+        } else {
+            &self.title
+        }
+    }
 }
 
 /// Case-insensitive match on artist, album, or title. An empty query keeps every row.

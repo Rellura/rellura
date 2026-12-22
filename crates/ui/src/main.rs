@@ -3,11 +3,11 @@
 use std::env;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::mpsc::channel;
 
-use player_core::OutputProfile;
-use player_engine_gst::{run_launch, SinkElement};
-use player_library::Library;
-use player_ui::run_gui;
+use player_engine_gst::{Output, Player};
+use player_library::{read_tags, Library};
+use player_ui::{run_gui, Controller, ListedTrack};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -22,14 +22,7 @@ fn main() -> ExitCode {
                 eprintln!("player play <file> [file...]");
                 return ExitCode::from(2);
             }
-            let paths: Vec<&Path> = files.iter().map(Path::new).collect();
-            match run_launch(&paths, OutputProfile::Adaptive, SinkElement::AutoAudio) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("playback failed: {error:?}");
-                    ExitCode::from(1)
-                }
-            }
+            play(&files)
         }
         "scan" => {
             let Some(dir) = args.next() else {
@@ -75,5 +68,52 @@ fn main() -> ExitCode {
             eprintln!("unknown command {command}");
             ExitCode::from(2)
         }
+    }
+}
+
+/// Plays the files in order and returns once the last one ended.
+fn play(files: &[String]) -> ExitCode {
+    let tracks = files
+        .iter()
+        .map(|file| {
+            let tag = read_tags(Path::new(file));
+            ListedTrack {
+                artist: tag.artist,
+                album: tag.album,
+                title: tag.title,
+                path: file.clone(),
+            }
+        })
+        .collect();
+    let (sender, events) = channel();
+    let player = match Player::new(Output::System, sender) {
+        Ok(player) => player,
+        Err(error) => {
+            eprintln!("playback failed: {error}");
+            return ExitCode::from(1);
+        }
+    };
+    let mut controller = Controller::new(player);
+    controller.play_list(tracks, 0);
+    // A refused request sends no event, so waiting for one would never end.
+    if let Some(problem) = controller.take_problem() {
+        eprintln!("{problem}");
+        return ExitCode::from(1);
+    }
+    let mut failed = false;
+    while let Ok(event) = events.recv() {
+        let more = controller.on_event(event);
+        if let Some(problem) = controller.take_problem() {
+            eprintln!("{problem}");
+            failed = true;
+        }
+        if !more {
+            break;
+        }
+    }
+    if failed {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
 }

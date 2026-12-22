@@ -10,10 +10,13 @@
 //! forbid it.
 
 mod catalog;
+mod controller;
 mod gui;
 mod session;
 mod theme;
 
+pub use catalog::ListedTrack;
+pub use controller::{Controller, Deck};
 pub use gui::run_gui;
 pub use session::{Key, Phase, Row, Session};
 pub use theme::{label, motion, palette, Lang, Motion, Palette, Scheme};

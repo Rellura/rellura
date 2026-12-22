@@ -3,82 +3,147 @@
 
 use std::cell::RefCell;
 use std::path::Path;
-use std::process::{Child, ExitCode};
+use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver};
+use std::time::Duration;
 
-use player_core::OutputProfile;
-use player_engine_gst::{spawn_launch, SinkElement};
+use player_core::{Nanoseconds, PlaybackState};
+use player_engine_gst::{Event, Output, Player};
 use player_library::Library;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::catalog::{matching_indices, ListedTrack};
+use crate::controller::Controller;
 
 slint::include_modules!();
 
-struct Playback {
-    child: Option<Child>,
+/// Position on screen. The timer stops while nothing plays.
+const REFRESH: Duration = Duration::from_millis(50);
+/// Polls without playback before the timer stops. One second, because a request
+/// may still be on its way to the playback thread.
+const QUIET_LIMIT: u32 = 20;
+
+/// Everything the callbacks share. `RefCell` because Slint callbacks are `Fn`
+/// and run on one thread; each callback borrows once and never calls another.
+struct App {
+    catalog: Vec<ListedTrack>,
+    shown: Vec<usize>,
+    controller: Controller<Player>,
+    events: Receiver<Event>,
+    quiet_polls: u32,
 }
 
-impl Playback {
-    fn stop(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+impl App {
+    fn filter(&mut self, ui: &MainWindow, query: &str) {
+        self.shown = matching_indices(&self.catalog, query);
+        let rows = self
+            .shown_tracks()
+            .map(|track| Track {
+                artist: track.artist.as_str().into(),
+                album: track.album.as_str().into(),
+                title: track.display_title().into(),
+            })
+            .collect::<Vec<_>>();
+        ui.set_tracks(ModelRc::new(VecModel::from(rows)));
+        ui.set_selected(0);
+    }
+
+    fn shown_tracks(&self) -> impl Iterator<Item = &ListedTrack> {
+        self.shown
+            .iter()
+            .filter_map(|index| self.catalog.get(*index))
+    }
+
+    fn play_shown(&mut self, index: i32) {
+        if let Ok(index) = usize::try_from(index) {
+            let tracks = self.shown_tracks().cloned().collect();
+            self.controller.play_list(tracks, index);
         }
     }
 
-    fn play(&mut self, path: &str) -> Result<(), String> {
-        self.stop();
-        let file = Path::new(path);
-        spawn_launch(&[file], OutputProfile::Adaptive, SinkElement::AutoAudio)
-            .map(|child| self.child = Some(child))
-            .map_err(|error| format!("{error:?}"))
+    fn toggle(&mut self, selected: i32) {
+        if !self.controller.toggle() {
+            self.play_shown(selected);
+        }
+    }
+
+    /// Applies pending events and draws the snapshot. Returns whether to poll again.
+    fn refresh(&mut self, ui: &MainWindow) -> bool {
+        while let Ok(event) = self.events.try_recv() {
+            self.controller.on_event(event);
+        }
+        let snapshot = self.controller.snapshot();
+        let playing = snapshot.state == PlaybackState::Playing;
+        if let Some(track) = self.controller.current() {
+            ui.set_now_title(track.display_title().into());
+            ui.set_now_artist(track.artist.as_str().into());
+            ui.set_now_album(track.album.as_str().into());
+        }
+        ui.set_playing(playing);
+        ui.set_loading(snapshot.loading);
+        ui.set_length_text(clock(snapshot.length).into());
+        ui.set_seekable(
+            snapshot.length.get() > 0 && (playing || snapshot.state == PlaybackState::Paused),
+        );
+        if !ui.get_seeking() {
+            ui.set_position_text(clock(snapshot.position).into());
+            ui.set_progress(progress(snapshot.position, snapshot.length));
+        }
+        ui.set_status(self.controller.problem().unwrap_or_default().into());
+        self.quiet_polls = if playing { 0 } else { self.quiet_polls + 1 };
+        self.quiet_polls < QUIET_LIMIT
     }
 }
 
-impl Drop for Playback {
-    fn drop(&mut self) {
-        self.stop();
+/// `m:ss`, or `h:mm:ss` from one hour.
+fn clock(time: Nanoseconds) -> String {
+    let seconds = time.get().max(0) / 1_000_000_000;
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
     }
 }
 
-fn publish(ui: &MainWindow, catalog: &[ListedTrack], shown: &mut Vec<usize>, query: &str) {
-    let indices = matching_indices(catalog, query);
-    let rows = indices
-        .iter()
-        .filter_map(|index| catalog.get(*index))
-        .map(|track| Track {
-            artist: track.artist.clone().into(),
-            album: track.album.clone().into(),
-            title: track.title.clone().into(),
+fn progress(position: Nanoseconds, length: Nanoseconds) -> f32 {
+    if length.get() <= 0 {
+        return 0.0;
+    }
+    (position.get() as f64 / length.get() as f64).clamp(0.0, 1.0) as f32
+}
+
+fn position_at(fraction: f32, length: Nanoseconds) -> Nanoseconds {
+    Nanoseconds::from_nanos((f64::from(fraction).clamp(0.0, 1.0) * length.get() as f64) as i64)
+}
+
+fn load_catalog(database: &Path) -> Result<Vec<ListedTrack>, String> {
+    Library::open(database)
+        .and_then(|library| library.all_tracks())
+        .map(|tracks| {
+            tracks
+                .into_iter()
+                .map(|track| ListedTrack {
+                    artist: track.artist,
+                    album: track.album,
+                    title: track.title,
+                    path: track.path.display().to_string(),
+                })
+                .collect()
         })
-        .collect::<Vec<_>>();
-    *shown = indices;
-    ui.set_tracks(ModelRc::from(Rc::new(VecModel::from(rows))));
-    ui.set_selected(0);
+        .map_err(|error| format!("{error:?}"))
 }
 
 pub fn run_gui(database: &Path) -> ExitCode {
-    let catalog = match Library::open(database).and_then(|library| library.all_tracks()) {
-        Ok(tracks) => tracks
-            .into_iter()
-            .map(|track| ListedTrack {
-                artist: track.artist,
-                album: track.album,
-                title: track.title,
-                path: track.path.display().to_string(),
-            })
-            .collect::<Vec<_>>(),
+    let (sender, events) = channel();
+    let player = match Player::new(Output::System, sender) {
+        Ok(player) => player,
         Err(error) => {
-            eprintln!("Sammlung konnte nicht gelesen werden ({database:?}): {error:?}");
-            Vec::new()
+            eprintln!("Wiedergabe konnte nicht gestartet werden: {error}");
+            return ExitCode::from(1);
         }
     };
-    let total = catalog.len() as i32;
-    let catalog = Rc::new(catalog);
-    let shown: Rc<RefCell<Vec<usize>>> = Rc::new(RefCell::new(Vec::new()));
-    let playback = Rc::new(RefCell::new(Playback { child: None }));
-
     let ui = match MainWindow::new() {
         Ok(ui) => ui,
         Err(error) => {
@@ -86,121 +151,132 @@ pub fn run_gui(database: &Path) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    ui.set_total(total);
-    ui.set_device("System".into());
-    if total == 0 {
-        ui.set_status("collection.db ist leer oder fehlt. player scan ~/Music".into());
+    let (catalog, notice) = match load_catalog(database) {
+        Ok(catalog) if catalog.is_empty() => (
+            catalog,
+            "collection.db ist leer oder fehlt. player scan ~/Music".to_owned(),
+        ),
+        Ok(catalog) => (catalog, String::new()),
+        Err(error) => (
+            Vec::new(),
+            format!("Sammlung konnte nicht gelesen werden: {error}"),
+        ),
+    };
+    ui.set_total(i32::try_from(catalog.len()).unwrap_or(i32::MAX));
+    ui.set_status(notice.into());
+
+    let app = Rc::new(RefCell::new(App {
+        catalog,
+        shown: Vec::new(),
+        controller: Controller::new(player),
+        events,
+        quiet_polls: 0,
+    }));
+    app.borrow_mut().filter(&ui, "");
+    connect(&ui, &app);
+
+    ui.invoke_focus_list();
+    if let Err(error) = ui.run() {
+        eprintln!("Das Fenster wurde unerwartet geschlossen: {error}");
+        return ExitCode::from(1);
     }
-    publish(&ui, &catalog, &mut shown.borrow_mut(), "");
+    ExitCode::SUCCESS
+}
 
-    ui.on_filter_edited({
-        let ui_weak = ui.as_weak();
-        let catalog = catalog.clone();
-        let shown = shown.clone();
-        move |text| {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            publish(&ui, &catalog, &mut shown.borrow_mut(), text.as_str());
-        }
-    });
+fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
+    let timer = Rc::new(Timer::default());
 
-    let play_at = {
-        let ui_weak = ui.as_weak();
-        let catalog = catalog.clone();
-        let shown = shown.clone();
-        let playback = playback.clone();
-        Rc::new(move |visible_index: i32| {
-            let Some(ui) = ui_weak.upgrade() else {
+    // Runs one user action, draws the result, and polls for as long as it plays.
+    let act = {
+        let ui = ui.as_weak();
+        let app = app.clone();
+        Rc::new(move |action: &dyn Fn(&mut App, &MainWindow)| {
+            let Some(window) = ui.upgrade() else {
                 return;
             };
-            let shown = shown.borrow();
-            let Some(source_index) = shown.get(visible_index as usize).copied() else {
-                return;
-            };
-            let Some(track) = catalog.get(source_index) else {
-                return;
-            };
-            ui.set_selected(visible_index);
-            ui.invoke_reveal_selected();
-            ui.set_now_title(if track.title.is_empty() {
-                track.path.clone().into()
-            } else {
-                track.title.clone().into()
-            });
-            ui.set_now_artist(track.artist.clone().into());
-            ui.set_now_album(track.album.clone().into());
-            match playback.borrow_mut().play(&track.path) {
-                Ok(()) => {
-                    ui.set_playing(true);
-                    ui.set_status(String::new().into());
-                }
-                Err(error) => {
-                    ui.set_playing(false);
-                    ui.set_status(error.into());
-                }
+            {
+                let mut app = app.borrow_mut();
+                app.quiet_polls = 0;
+                action(&mut app, &window);
+                app.refresh(&window);
             }
+            let (ui, app) = (ui.clone(), app.clone());
+            // Weak: the timer owns this closure, so an `Rc` to it would leak both.
+            let own_timer = Rc::downgrade(&timer);
+            timer.start(TimerMode::Repeated, REFRESH, move || {
+                let keep = ui.upgrade().is_some_and(|ui| app.borrow_mut().refresh(&ui));
+                if let (false, Some(timer)) = (keep, own_timer.upgrade()) {
+                    timer.stop();
+                }
+            });
         })
     };
 
+    ui.on_filter_edited({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move |text| {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut().filter(&ui, text.as_str());
+            }
+        }
+    });
     ui.on_play_index({
-        let play_at = play_at.clone();
-        move |index| play_at(index)
+        let act = act.clone();
+        move |index| act(&|app, _| app.play_shown(index))
     });
-
     ui.on_play_pause({
-        let ui_weak = ui.as_weak();
-        let playback = playback.clone();
-        let play_at = play_at.clone();
-        move || {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            if ui.get_playing() {
-                playback.borrow_mut().stop();
-                ui.set_playing(false);
-            } else {
-                play_at(ui.get_selected());
-            }
-        }
+        let act = act.clone();
+        move || act(&|app, ui| app.toggle(ui.get_selected()))
     });
-
     ui.on_next_track({
-        let ui_weak = ui.as_weak();
-        let play_at = play_at.clone();
-        let shown = shown.clone();
-        move || {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            let count = shown.borrow().len() as i32;
-            if count == 0 {
-                return;
-            }
-            let next = (ui.get_selected() + 1).min(count - 1);
-            ui.set_selected(next);
-            play_at(next);
-        }
+        let act = act.clone();
+        move || act(&|app, _| app.controller.next())
     });
-
     ui.on_previous_track({
-        let ui_weak = ui.as_weak();
-        let play_at = play_at.clone();
-        move || {
-            let Some(ui) = ui_weak.upgrade() else {
-                return;
-            };
-            let previous = (ui.get_selected() - 1).max(0);
-            ui.set_selected(previous);
-            play_at(previous);
+        let act = act.clone();
+        move || act(&|app, _| app.controller.previous())
+    });
+    ui.on_seek_to({
+        let act = act.clone();
+        move |fraction| {
+            act(&|app, _| {
+                let length = app.controller.snapshot().length;
+                app.controller.seek(position_at(fraction, length));
+            });
         }
     });
+    ui.on_seek_by({
+        let act = act.clone();
+        move |seconds| {
+            act(&|app, _| {
+                app.controller
+                    .seek_by(Nanoseconds::from_secs(i64::from(seconds)));
+            });
+        }
+    });
+    ui.on_volume_changed(move |volume| {
+        act(&|app, _| app.controller.set_volume(f64::from(volume)));
+    });
+}
 
-    ui.invoke_focus_list();
-    if ui.run().is_err() {
-        eprintln!("Das Fenster wurde geschlossen, bevor die Schleife startete.");
-        return ExitCode::from(1);
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_clock_adds_hours_only_when_needed() {
+        assert_eq!(clock(Nanoseconds::from_secs(0)), "0:00");
+        assert_eq!(clock(Nanoseconds::from_secs(65)), "1:05");
+        assert_eq!(clock(Nanoseconds::from_secs(3_605)), "1:00:05");
     }
-    playback.borrow_mut().stop();
-    ExitCode::SUCCESS
+
+    #[test]
+    fn progress_and_seek_survive_an_unknown_length() {
+        let unknown = Nanoseconds::default();
+        assert_eq!(progress(Nanoseconds::from_secs(5), unknown), 0.0);
+        assert_eq!(position_at(0.5, unknown), unknown);
+        let length = Nanoseconds::from_secs(200);
+        assert_eq!(position_at(0.25, length), Nanoseconds::from_secs(50));
+        assert_eq!(progress(Nanoseconds::from_secs(50), length), 0.25);
+    }
 }

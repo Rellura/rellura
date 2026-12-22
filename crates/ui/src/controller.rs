@@ -1,0 +1,433 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
+//! Connects the queue to playback.
+//!
+//! The queue is copied when playback starts, so searching the collection does
+//! not change what plays next.
+
+use std::path::Path;
+
+use player_core::{Nanoseconds, PlaybackState, TrackId};
+use player_engine_gst::{Event, EventKind, Media, Player, PlayerError, PlayerSnapshot};
+use player_playlist::Queue;
+
+use crate::catalog::ListedTrack;
+
+/// "Previous" restarts a track that has played longer than this.
+const RESTART_AFTER: Nanoseconds = Nanoseconds::from_secs(3);
+
+/// The playback side. A trait so the queue rules are tested without audio.
+pub trait Deck {
+    fn play(&self, track: &ListedTrack, next: Option<&ListedTrack>) -> Result<u64, PlayerError>;
+    fn set_next(&self, generation: u64, next: Option<&ListedTrack>) -> Result<(), PlayerError>;
+    fn pause(&self) -> Result<(), PlayerError>;
+    fn resume(&self) -> Result<(), PlayerError>;
+    fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError>;
+    fn set_volume(&self, volume: f64) -> Result<(), PlayerError>;
+    fn snapshot(&self) -> PlayerSnapshot;
+}
+
+fn media(track: &ListedTrack) -> Result<Media, PlayerError> {
+    Media::from_path(TrackId::new(track.path.as_str()), Path::new(&track.path))
+}
+
+impl Deck for Player {
+    fn play(&self, track: &ListedTrack, next: Option<&ListedTrack>) -> Result<u64, PlayerError> {
+        // `transpose` turns `Option<Result<_>>` into `Result<Option<_>>`, so `?` applies.
+        Player::play(self, media(track)?, next.map(media).transpose()?)
+    }
+
+    fn set_next(&self, generation: u64, next: Option<&ListedTrack>) -> Result<(), PlayerError> {
+        Player::set_next(self, generation, next.map(media).transpose()?)
+    }
+
+    fn pause(&self) -> Result<(), PlayerError> {
+        Player::pause(self)
+    }
+
+    fn resume(&self) -> Result<(), PlayerError> {
+        Player::resume(self)
+    }
+
+    fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError> {
+        Player::seek(self, to)
+    }
+
+    fn set_volume(&self, volume: f64) -> Result<(), PlayerError> {
+        Player::set_volume(self, volume)
+    }
+
+    fn snapshot(&self) -> PlayerSnapshot {
+        Player::snapshot(self)
+    }
+}
+
+pub struct Controller<D> {
+    deck: D,
+    queue: Queue<ListedTrack>,
+    generation: u64,
+    /// Queue index the deck will play after the current track.
+    follower: Option<usize>,
+    /// The requested track has not reported its start yet.
+    awaiting_start: bool,
+    problem: Option<String>,
+}
+
+impl<D: Deck> Controller<D> {
+    pub fn new(deck: D) -> Self {
+        Self {
+            deck,
+            queue: Queue::new(),
+            generation: 0,
+            follower: None,
+            awaiting_start: false,
+            problem: None,
+        }
+    }
+
+    pub fn play_list(&mut self, tracks: Vec<ListedTrack>, index: usize) {
+        self.problem = None;
+        self.queue = Queue::from_items(tracks, index);
+        self.play_current();
+    }
+
+    pub fn current(&self) -> Option<&ListedTrack> {
+        self.queue.current()
+    }
+
+    /// The last failure, until the user starts something else.
+    pub fn problem(&self) -> Option<&str> {
+        self.problem.as_deref()
+    }
+
+    /// Hands the last failure over, so a log prints it once.
+    pub fn take_problem(&mut self) -> Option<String> {
+        self.problem.take()
+    }
+
+    pub fn snapshot(&self) -> PlayerSnapshot {
+        self.deck.snapshot()
+    }
+
+    /// Returns false when nothing is loaded, so the caller can start the selection.
+    pub fn toggle(&mut self) -> bool {
+        if self.queue.current().is_none() {
+            return false;
+        }
+        match self.deck.snapshot().state {
+            PlaybackState::Playing => self.note(self.deck.pause()),
+            PlaybackState::Paused => self.note(self.deck.resume()),
+            PlaybackState::Empty | PlaybackState::Idle | PlaybackState::Error => {
+                self.problem = None;
+                self.play_current();
+            }
+        }
+        true
+    }
+
+    pub fn next(&mut self) {
+        if self.queue.forward().is_some() {
+            self.problem = None;
+            self.play_current();
+        }
+    }
+
+    pub fn previous(&mut self) {
+        let restart = self.deck.snapshot().position > RESTART_AFTER;
+        if restart || self.queue.back().is_none() {
+            self.seek(Nanoseconds::default());
+        } else {
+            self.problem = None;
+            self.play_current();
+        }
+    }
+
+    pub fn seek(&mut self, to: Nanoseconds) {
+        self.note(self.deck.seek(to));
+    }
+
+    pub fn seek_by(&mut self, delta: Nanoseconds) {
+        let snapshot = self.deck.snapshot();
+        let to = snapshot.position.saturating_add(delta);
+        self.seek(to.clamp(Nanoseconds::default(), snapshot.length));
+    }
+
+    pub fn set_volume(&mut self, volume: f64) {
+        self.note(self.deck.set_volume(volume));
+    }
+
+    /// Returns false once the queue has played to its end.
+    pub fn on_event(&mut self, event: Event) -> bool {
+        if event.generation != self.generation {
+            return true;
+        }
+        match event.kind {
+            EventKind::Started { .. } => {
+                if self.awaiting_start {
+                    self.awaiting_start = false;
+                } else if let Some(index) = self.follower {
+                    self.queue.jump(index);
+                    self.follow(index + 1);
+                }
+                true
+            }
+            EventKind::NextFailed { message, .. } => {
+                if let Some(index) = self.follower {
+                    self.note_track(index, &message);
+                    self.follow(index + 1);
+                }
+                true
+            }
+            EventKind::Failed { message, .. } => {
+                if let Some(index) = self.queue.position() {
+                    self.note_track(index, &message);
+                }
+                self.play_follower()
+            }
+            // A follower can be named just after a very short track ran out.
+            EventKind::Finished => self.play_follower(),
+        }
+    }
+
+    fn play_follower(&mut self) -> bool {
+        let Some(index) = self.follower else {
+            return false;
+        };
+        self.queue.jump(index);
+        self.play_current();
+        true
+    }
+
+    fn play_current(&mut self) {
+        let Some(index) = self.queue.position() else {
+            return;
+        };
+        let next = index + 1;
+        self.follower = self.queue.get(next).map(|_| next);
+        let Some(track) = self.queue.get(index) else {
+            return;
+        };
+        match self.deck.play(track, self.queue.get(next)) {
+            Ok(generation) => {
+                self.generation = generation;
+                self.awaiting_start = true;
+            }
+            Err(error) => self.problem = Some(error.to_string()),
+        }
+    }
+
+    fn follow(&mut self, index: usize) {
+        let track = self.queue.get(index);
+        self.follower = track.map(|_| index);
+        let result = self.deck.set_next(self.generation, track);
+        self.note(result);
+    }
+
+    fn note(&mut self, result: Result<(), PlayerError>) {
+        if let Err(error) = result {
+            self.problem = Some(error.to_string());
+        }
+    }
+
+    fn note_track(&mut self, index: usize, message: &str) {
+        let title = self
+            .queue
+            .get(index)
+            .map_or("?", ListedTrack::display_title);
+        self.problem = Some(format!("{title}: {message}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// Records requests. Interior mutability because `Deck` takes `&self`.
+    #[derive(Default)]
+    struct FakeDeck {
+        log: RefCell<Vec<String>>,
+        generation: Cell<u64>,
+        state: Cell<Option<PlaybackState>>,
+        position: Cell<i64>,
+    }
+
+    fn name(track: Option<&ListedTrack>) -> &str {
+        track.map_or("-", |track| track.path.as_str())
+    }
+
+    impl Deck for FakeDeck {
+        fn play(&self, t: &ListedTrack, n: Option<&ListedTrack>) -> Result<u64, PlayerError> {
+            self.log
+                .borrow_mut()
+                .push(format!("play {} then {}", t.path, name(n)));
+            self.generation.set(self.generation.get() + 1);
+            Ok(self.generation.get())
+        }
+        fn set_next(&self, _: u64, n: Option<&ListedTrack>) -> Result<(), PlayerError> {
+            self.log.borrow_mut().push(format!("next {}", name(n)));
+            Ok(())
+        }
+        fn pause(&self) -> Result<(), PlayerError> {
+            self.log.borrow_mut().push("pause".into());
+            Ok(())
+        }
+        fn resume(&self) -> Result<(), PlayerError> {
+            self.log.borrow_mut().push("resume".into());
+            Ok(())
+        }
+        fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError> {
+            self.log.borrow_mut().push(format!("seek {}", to.get()));
+            Ok(())
+        }
+        fn set_volume(&self, _: f64) -> Result<(), PlayerError> {
+            Ok(())
+        }
+        fn snapshot(&self) -> PlayerSnapshot {
+            PlayerSnapshot {
+                state: self.state.get().unwrap_or(PlaybackState::Playing),
+                position: Nanoseconds::from_nanos(self.position.get()),
+                length: Nanoseconds::from_secs(100),
+                ..PlayerSnapshot::default()
+            }
+        }
+    }
+
+    fn playing(paths: &[&str], index: usize) -> Controller<FakeDeck> {
+        let tracks = paths
+            .iter()
+            .map(|path| ListedTrack {
+                path: (*path).to_owned(),
+                ..ListedTrack::default()
+            })
+            .collect();
+        let mut controller = Controller::new(FakeDeck::default());
+        controller.play_list(tracks, index);
+        controller
+    }
+
+    fn started(generation: u64, id: &str) -> Event {
+        Event {
+            generation,
+            kind: EventKind::Started {
+                id: TrackId::new(id),
+                gapless: false,
+            },
+        }
+    }
+
+    fn event(generation: u64, kind: EventKind) -> Event {
+        Event { generation, kind }
+    }
+
+    fn log(controller: &Controller<FakeDeck>) -> Vec<String> {
+        controller.deck.log.borrow().clone()
+    }
+
+    fn at(controller: &Controller<FakeDeck>) -> &str {
+        name(controller.current())
+    }
+
+    #[test]
+    fn an_album_advances_and_always_names_the_follower() {
+        let mut c = playing(&["a", "b", "c"], 0);
+        c.on_event(started(1, "a"));
+        assert_eq!(at(&c), "a");
+        c.on_event(started(1, "b"));
+        assert_eq!(at(&c), "b");
+        c.on_event(started(1, "c"));
+        assert_eq!(at(&c), "c");
+        assert!(!c.on_event(event(1, EventKind::Finished)));
+        assert_eq!(log(&c), ["play a then b", "next c", "next -"]);
+    }
+
+    #[test]
+    fn events_from_a_replaced_track_change_nothing() {
+        let mut c = playing(&["a", "b", "c"], 0);
+        c.next();
+        assert!(c.on_event(event(1, EventKind::Finished)));
+        assert_eq!(at(&c), "b");
+        assert_eq!(log(&c), ["play a then b", "play b then c"]);
+    }
+
+    #[test]
+    fn a_bad_follower_is_named_and_skipped_even_before_the_first_start() {
+        let mut c = playing(&["a", "bad", "c"], 0);
+        c.on_event(event(
+            1,
+            EventKind::NextFailed {
+                id: TrackId::new("bad"),
+                message: "broken".into(),
+            },
+        ));
+        c.on_event(started(1, "a"));
+        assert_eq!(at(&c), "a");
+        assert_eq!(c.problem(), Some("bad: broken"));
+        c.on_event(started(1, "c"));
+        assert_eq!(at(&c), "c");
+        assert_eq!(log(&c), ["play a then bad", "next c", "next -"]);
+    }
+
+    #[test]
+    fn a_failed_track_moves_on_and_stops_at_the_end() {
+        let mut c = playing(&["bad", "worse"], 0);
+        let failed = |generation| {
+            event(
+                generation,
+                EventKind::Failed {
+                    id: TrackId::new("x"),
+                    message: "broken".into(),
+                },
+            )
+        };
+        assert!(c.on_event(failed(1)));
+        assert_eq!(at(&c), "worse");
+        assert!(!c.on_event(failed(2)));
+        assert_eq!(c.problem(), Some("worse: broken"));
+    }
+
+    #[test]
+    fn a_follower_named_too_late_still_plays() {
+        let mut c = playing(&["a", "b", "c"], 0);
+        c.on_event(started(1, "a"));
+        c.on_event(started(1, "b"));
+        assert!(c.on_event(event(1, EventKind::Finished)));
+        assert_eq!(at(&c), "c");
+    }
+
+    #[test]
+    fn previous_restarts_a_track_that_is_under_way() {
+        let mut c = playing(&["a", "b"], 1);
+        c.deck.position.set(4_000_000_000);
+        c.previous();
+        assert_eq!(at(&c), "b");
+        c.deck.position.set(1_000_000_000);
+        c.previous();
+        assert_eq!(at(&c), "a");
+        assert_eq!(log(&c), ["play b then -", "seek 0", "play a then b"]);
+    }
+
+    #[test]
+    fn toggle_pauses_resumes_and_replays_after_the_end() {
+        let mut c = playing(&["a"], 0);
+        assert!(c.toggle());
+        c.deck.state.set(Some(PlaybackState::Paused));
+        c.toggle();
+        c.deck.state.set(Some(PlaybackState::Idle));
+        c.toggle();
+        assert_eq!(
+            log(&c),
+            ["play a then -", "pause", "resume", "play a then -"]
+        );
+        assert!(!Controller::new(FakeDeck::default()).toggle());
+    }
+
+    #[test]
+    fn a_relative_seek_stays_inside_the_track() {
+        let mut c = playing(&["a"], 0);
+        c.deck.position.set(4_000_000_000);
+        c.seek_by(Nanoseconds::from_secs(-10));
+        c.seek_by(Nanoseconds::from_secs(500));
+        assert_eq!(log(&c)[1..], ["seek 0", "seek 100000000000"]);
+    }
+}

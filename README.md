@@ -11,13 +11,14 @@ The GStreamer runtime is not enough to link the engine.
 - `gstreamer1-plugins-base-devel`
 
 Check them with `scripts/check-build-deps.sh`. The contracts in `player-core`
-and `player-playlist` build without those packages. Linking a GStreamer backend
-does not.
+and `player-playlist` build without those packages. The engine and the window
+do not. Slint needs fontconfig; without `fontconfig-devel`, run
+`scripts/setup-fontconfig-shim.sh` once.
 
 ## What is gated
 
 `player-core::ui_gate_open` opens after the everyday route scenarios. A two-hour
-soak on one sink does not open it.
+soak on one sink does not open it. That soak has not been run on real output yet.
 
 `NativeExclusive` holds when the sink caps equal the source caps and the graph
 has no resampler, volume, equalizer, or ReplayGain element.
@@ -47,17 +48,18 @@ player search ~/Music Artist
 player gui
 ```
 
-`play` uses `gst-launch-1.0` and the system sink (`Adaptive`). Two files use
-one `concat` pipeline so the handoff stays inside GStreamer.
+Playback runs in process on `playbin3` and the system sink (`Adaptive`). The
+next track is handed over before the current one ends, so tracks join without a
+gap. A file that cannot be played is named and skipped.
 
 `gui` opens the Slint window on `collection.db` in the current directory.
-The list only builds the visible rows. Enter plays the selected track,
-space pauses, `/` focuses search.
+The list only builds the visible rows. Enter plays the selected track
+and queues the rows below it. Searching afterwards does not change the queue.
+Space pauses, `n` and `p` change the track, left and right seek ten seconds,
+`/` focuses search.
 
 ## Check
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
-scripts/check-build-deps.sh
+sh scripts/check.sh
 ```

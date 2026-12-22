@@ -1,7 +1,7 @@
 # player-engine-gst
 
-Builds the GStreamer launch line and steps the audio mailbox.
+Owns the `playbin3` pipeline on one thread. Tests run real pipelines.
 
 Allowed: `crates/engine-gst`, `crates/core`.
 
-The mailbox has no UI type. Position leaves the thread at most 30 times a second.
+The player has no UI type. GStreamer callbacks touch only `Slots`. Position leaves the thread at most 30 times a second.

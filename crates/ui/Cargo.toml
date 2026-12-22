@@ -15,6 +15,7 @@ path = "src/main.rs"
 player-core = { path = "../core" }
 player-engine-gst = { path = "../engine-gst" }
 player-library = { path = "../library" }
+player-playlist = { path = "../playlist" }
 slint = "1.14"
 
 [build-dependencies]
