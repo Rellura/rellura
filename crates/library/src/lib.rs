@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Local collection.
+//! Local collection: folders, tags, and search in one SQLite file.
 //!
-//! Every row carries a source. Search hits the artist and title indexes and
-//! returns the first row; it does not scan the playback thread.
+//! A scan runs on the caller's thread with its own connection, so the window can
+//! read and search meanwhile.
 
 #![forbid(unsafe_code)]
 
+mod error;
 mod scan;
+mod schema;
 mod store;
 
-pub use scan::{read_tags, scan_dir, Tag};
-pub use store::{Library, LibraryError, Track, TrackSource};
+pub use error::LibraryError;
+pub use scan::{read_tags, Scan, ScanProblem, ScanProgress, ScanReport, Tag};
+pub use schema::adopt_collection;
+pub use store::{Library, Provider, Track};

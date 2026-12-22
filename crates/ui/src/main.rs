@@ -3,11 +3,12 @@
 use std::env;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::channel;
 
 use player_engine_gst::{Output, Player};
-use player_library::{read_tags, Library};
-use player_ui::{run_gui, Controller, ListedTrack};
+use player_library::{read_tags, Library, LibraryError, Scan, ScanReport};
+use player_ui::{open_collection, run_gui, Controller, ListedTrack};
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
@@ -29,15 +30,16 @@ fn main() -> ExitCode {
                 eprintln!("player scan <dir>");
                 return ExitCode::from(2);
             };
-            match Library::open(Path::new("collection.db"))
-                .and_then(|library| library.import_dir(Path::new(&dir)))
-            {
-                Ok(count) => {
-                    println!("{count}");
+            match open_collection().and_then(|mut library| scan(&mut library, &dir)) {
+                Ok(report) => {
+                    println!(
+                        "{} files, {} read, {} removed, {} problems",
+                        report.found, report.read, report.removed, report.problem_count
+                    );
                     ExitCode::SUCCESS
                 }
                 Err(error) => {
-                    eprintln!("{error:?}");
+                    eprintln!("{error}");
                     ExitCode::from(1)
                 }
             }
@@ -48,22 +50,20 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             };
             let query = args.collect::<Vec<_>>().join(" ");
-            match Library::open(Path::new("collection.db")).and_then(|library| {
-                library.import_dir(Path::new(&dir))?;
-                library.search_first(&query)
-            }) {
-                Ok(Some(track)) => {
-                    println!("{} — {}", track.artist, track.title);
+            match search(&dir, &query) {
+                Ok(tracks) => {
+                    for track in tracks {
+                        println!("{} — {}", track.artist, track.display_title());
+                    }
                     ExitCode::SUCCESS
                 }
-                Ok(None) => ExitCode::SUCCESS,
                 Err(error) => {
-                    eprintln!("{error:?}");
+                    eprintln!("{error}");
                     ExitCode::from(1)
                 }
             }
         }
-        "gui" | "show" => run_gui(Path::new("collection.db")),
+        "gui" | "show" => run_gui(),
         _ => {
             eprintln!("unknown command {command}");
             ExitCode::from(2)
@@ -71,19 +71,39 @@ fn main() -> ExitCode {
     }
 }
 
+fn scan(library: &mut Library, dir: &str) -> Result<ScanReport, LibraryError> {
+    let scan = Scan {
+        folder: Path::new(dir),
+        cancel: &AtomicBool::new(false),
+    };
+    let report = scan.run(library, |progress| {
+        if progress.done > 0 {
+            eprintln!("{}/{}", progress.done, progress.total);
+        }
+    })?;
+    for problem in &report.problems {
+        eprintln!("{}: {}", problem.path.display(), problem.message);
+    }
+    Ok(report)
+}
+
+/// Updates the folder, then returns every match in the collection.
+fn search(dir: &str, query: &str) -> Result<Vec<ListedTrack>, LibraryError> {
+    let mut library = open_collection()?;
+    scan(&mut library, dir)?;
+    let ids = library.search(query)?;
+    let tracks = library.all_tracks()?.into_iter();
+    Ok(tracks
+        .filter(|track| ids.as_ref().is_none_or(|ids| ids.contains(&track.id)))
+        .map(ListedTrack::from)
+        .collect())
+}
+
 /// Plays the files in order and returns once the last one ended.
 fn play(files: &[String]) -> ExitCode {
     let tracks = files
         .iter()
-        .map(|file| {
-            let tag = read_tags(Path::new(file));
-            ListedTrack {
-                artist: tag.artist,
-                album: tag.album,
-                title: tag.title,
-                path: file.clone(),
-            }
-        })
+        .map(|file| ListedTrack::from(read_tags(Path::new(file))))
         .collect();
     let (sender, events) = channel();
     let player = match Player::new(Output::System, sender) {

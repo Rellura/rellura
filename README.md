@@ -52,7 +52,11 @@ Playback runs in process on `playbin3` and the system sink (`Adaptive`). The
 next track is handed over before the current one ends, so tracks join without a
 gap. A file that cannot be played is named and skipped.
 
-`gui` opens the Slint window on `collection.db` in the current directory.
+`gui` opens the Slint window and updates every scanned folder in the background.
+The collection is `$XDG_DATA_HOME/strawberry-rs/collection.db`, by default below
+`~/.local/share`. On first use a `collection.db` in the current directory is
+copied there and left as it is. An upgrade writes a backup next to the file first.
+
 The list only builds the visible rows. Enter plays the selected track
 and queues the rows below it. Searching afterwards does not change the queue.
 Space pauses, `n` and `p` change the track, left and right seek ten seconds,

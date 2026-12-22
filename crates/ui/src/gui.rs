@@ -2,19 +2,22 @@
 //! Slint window. One toolkit. The list is a `ListView`, so only visible rows are built.
 
 use std::cell::RefCell;
-use std::path::Path;
 use std::process::ExitCode;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use player_core::{Nanoseconds, PlaybackState};
 use player_engine_gst::{Event, Output, Player};
-use player_library::Library;
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use player_library::{Library, LibraryError, Scan};
+use slint::{ComponentHandle, Model, ModelRc, ModelTracker, Timer, TimerMode};
 
-use crate::catalog::{matching_indices, ListedTrack};
+use crate::catalog::ListedTrack;
 use crate::controller::Controller;
+use crate::location::{locate_collection, open_collection};
 
 slint::include_modules!();
 
@@ -24,35 +27,117 @@ const REFRESH: Duration = Duration::from_millis(50);
 /// may still be on its way to the playback thread.
 const QUIET_LIMIT: u32 = 20;
 
+/// The rows the list asks for. Only visible ones are turned into text, so typing
+/// in a large collection does not copy it.
+struct ShownTracks {
+    catalog: Rc<Vec<ListedTrack>>,
+    shown: Rc<Vec<usize>>,
+}
+
+impl Model for ShownTracks {
+    type Data = Track;
+
+    fn row_count(&self) -> usize {
+        self.shown.len()
+    }
+
+    fn row_data(&self, row: usize) -> Option<Track> {
+        let track = self.catalog.get(*self.shown.get(row)?)?;
+        Some(Track {
+            artist: track.artist.as_str().into(),
+            album: track.album.as_str().into(),
+            title: track.display_title().into(),
+        })
+    }
+
+    /// The rows never change. A new filter brings a new model.
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &()
+    }
+}
+
 /// Everything the callbacks share. `RefCell` because Slint callbacks are `Fn`
 /// and run on one thread; each callback borrows once and never calls another.
 struct App {
-    catalog: Vec<ListedTrack>,
-    shown: Vec<usize>,
+    library: Library,
+    /// `Rc` because the list model on screen shares both.
+    catalog: Rc<Vec<ListedTrack>>,
+    shown: Rc<Vec<usize>>,
+    query: String,
     controller: Controller<Player>,
     events: Receiver<Event>,
     quiet_polls: u32,
+    scan: Option<BackgroundScan>,
 }
 
 impl App {
+    fn reload(&mut self, ui: &MainWindow) -> Result<(), LibraryError> {
+        let selected = usize::try_from(ui.get_selected())
+            .ok()
+            .and_then(|row| self.shown_track(row))
+            .map(|track| track.id);
+        let tracks = self.library.all_tracks()?;
+        self.catalog = Rc::new(tracks.into_iter().map(ListedTrack::from).collect());
+        ui.set_total(i32::try_from(self.catalog.len()).unwrap_or(i32::MAX));
+        self.show_matches(ui)?;
+        // The same track stays selected, wherever it is now.
+        let row = (0..self.shown.len())
+            .find(|row| self.shown_track(*row).map(|track| track.id) == selected);
+        if let Some(row) = row.and_then(|row| i32::try_from(row).ok()) {
+            ui.set_selected(row);
+            ui.invoke_reveal_selected();
+        }
+        Ok(())
+    }
+
     fn filter(&mut self, ui: &MainWindow, query: &str) {
-        self.shown = matching_indices(&self.catalog, query);
-        let rows = self
-            .shown_tracks()
-            .map(|track| Track {
-                artist: track.artist.as_str().into(),
-                album: track.album.as_str().into(),
-                title: track.display_title().into(),
-            })
-            .collect::<Vec<_>>();
-        ui.set_tracks(ModelRc::new(VecModel::from(rows)));
+        self.query = query.to_owned();
+        if let Err(error) = self.show_matches(ui) {
+            ui.set_library_status(error.to_string().into());
+        }
+    }
+
+    fn show_matches(&mut self, ui: &MainWindow) -> Result<(), LibraryError> {
+        let ids = self.library.search(&self.query)?;
+        let matches = |track: &ListedTrack| ids.as_ref().is_none_or(|ids| ids.contains(&track.id));
+        self.shown = Rc::new(
+            (0..self.catalog.len())
+                .filter(|index| matches(&self.catalog[*index]))
+                .collect(),
+        );
+        ui.set_tracks(ModelRc::new(ShownTracks {
+            catalog: self.catalog.clone(),
+            shown: self.shown.clone(),
+        }));
         ui.set_selected(0);
+        Ok(())
+    }
+
+    fn shown_track(&self, row: usize) -> Option<&ListedTrack> {
+        self.catalog.get(*self.shown.get(row)?)
     }
 
     fn shown_tracks(&self) -> impl Iterator<Item = &ListedTrack> {
         self.shown
             .iter()
             .filter_map(|index| self.catalog.get(*index))
+    }
+
+    /// Scans every known folder again. A scan that is under way goes on.
+    fn rescan(&mut self, ui: &MainWindow) {
+        if ui.get_scanning() {
+            return;
+        }
+        match self.library.folders() {
+            Ok(folders) if folders.is_empty() => {
+                ui.set_library_status("Ordner hinzufügen: player scan ~/Music".into());
+            }
+            Ok(_) => {
+                ui.set_scanning(true);
+                self.scan = Some(BackgroundScan::start(ui));
+            }
+            Err(error) => ui.set_library_status(error.to_string().into()),
+        }
     }
 
     fn play_shown(&mut self, index: i32) {
@@ -121,24 +206,98 @@ fn position_at(fraction: f32, length: Nanoseconds) -> Nanoseconds {
     Nanoseconds::from_nanos((f64::from(fraction).clamp(0.0, 1.0) * length.get() as f64) as i64)
 }
 
-fn load_catalog(database: &Path) -> Result<Vec<ListedTrack>, String> {
-    Library::open(database)
-        .and_then(|library| library.all_tracks())
-        .map(|tracks| {
-            tracks
-                .into_iter()
-                .map(|track| ListedTrack {
-                    artist: track.artist,
-                    album: track.album,
-                    title: track.title,
-                    path: track.path.display().to_string(),
-                })
-                .collect()
-        })
-        .map_err(|error| format!("{error:?}"))
+/// Reads the folders on its own thread and connection. Dropping it stops the
+/// scan after the current file and waits for that.
+struct BackgroundScan {
+    cancel: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
 }
 
-pub fn run_gui(database: &Path) -> ExitCode {
+impl BackgroundScan {
+    fn start(ui: &MainWindow) -> Self {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let ui = ui.as_weak();
+        let thread = std::thread::spawn(move || {
+            let say = |text: String| {
+                // Fails only when the window is gone, and then nobody reads it.
+                let _ = ui.upgrade_in_event_loop(move |ui| ui.set_library_status(text.into()));
+            };
+            let summary =
+                scan_folders(&stop, &say).unwrap_or_else(|error| format!("Fehler: {error}"));
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                ui.set_scanning(false);
+                ui.set_library_status(summary.into());
+                ui.invoke_scan_finished();
+            });
+        });
+        Self {
+            cancel,
+            thread: Some(thread),
+        }
+    }
+}
+
+impl Drop for BackgroundScan {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, LibraryError> {
+    let mut library = open_collection()?;
+    let (mut read, mut removed, mut problems) = (0, 0, Vec::new());
+    for folder in library.folders()? {
+        let scan = Scan {
+            folder: &folder,
+            cancel,
+        };
+        let result = scan.run(&mut library, |progress| {
+            if progress.total > 0 {
+                say(format!("liest {} / {}", progress.done, progress.total));
+            }
+        });
+        match result {
+            Ok(report) => {
+                read += report.read;
+                removed += report.removed;
+                if let Some(first) = report.problems.first() {
+                    let count = report.problem_count;
+                    let (path, message) = (first.path.display(), &first.message);
+                    problems.push(format!("{count} Probleme, zuerst {path}: {message}"));
+                }
+            }
+            // One missing folder does not keep the others from being read.
+            Err(LibraryError::Io(path, error)) => {
+                problems.push(format!("{}: {error}", path.display()));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    let mut summary = match (read, removed) {
+        (0, 0) => String::new(),
+        _ => format!("{read} gelesen, {removed} entfernt"),
+    };
+    for problem in problems {
+        if !summary.is_empty() {
+            summary.push_str("; ");
+        }
+        summary.push_str(&problem);
+    }
+    Ok(summary)
+}
+
+pub fn run_gui() -> ExitCode {
+    let library = match locate_collection().and_then(|file| Library::open(&file)) {
+        Ok(library) => library,
+        Err(error) => {
+            eprintln!("Sammlung konnte nicht geöffnet werden: {error}");
+            return ExitCode::from(1);
+        }
+    };
     let (sender, events) = channel();
     let player = match Player::new(Output::System, sender) {
         Ok(player) => player,
@@ -154,33 +313,29 @@ pub fn run_gui(database: &Path) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let (catalog, notice) = match load_catalog(database) {
-        Ok(catalog) if catalog.is_empty() => (
-            catalog,
-            "collection.db ist leer oder fehlt. player scan ~/Music".to_owned(),
-        ),
-        Ok(catalog) => (catalog, String::new()),
-        Err(error) => (
-            Vec::new(),
-            format!("Sammlung konnte nicht gelesen werden: {error}"),
-        ),
-    };
-    ui.set_total(i32::try_from(catalog.len()).unwrap_or(i32::MAX));
-    ui.set_status(notice.into());
-
     let events = forward_events(&ui, events);
     let app = Rc::new(RefCell::new(App {
-        catalog,
-        shown: Vec::new(),
+        library,
+        catalog: Rc::default(),
+        shown: Rc::default(),
+        query: String::new(),
         controller: Controller::new(player),
         events,
         quiet_polls: 0,
+        scan: None,
     }));
-    app.borrow_mut().filter(&ui, "");
+    if let Err(error) = app.borrow_mut().reload(&ui) {
+        eprintln!("Sammlung konnte nicht gelesen werden: {error}");
+        return ExitCode::from(1);
+    }
     connect(&ui, &app);
+    app.borrow_mut().rescan(&ui);
 
     ui.invoke_focus_list();
-    if let Err(error) = ui.run() {
+    let result = ui.run();
+    // The callbacks keep `app` alive, so the scan is stopped here by hand.
+    app.borrow_mut().scan = None;
+    if let Err(error) = result {
         eprintln!("Das Fenster wurde unerwartet geschlossen: {error}");
         return ExitCode::from(1);
     }
@@ -240,6 +395,24 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
         move |text| {
             if let Some(ui) = ui.upgrade() {
                 app.borrow_mut().filter(&ui, text.as_str());
+            }
+        }
+    });
+    ui.on_rescan({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut().rescan(&ui);
+            }
+        }
+    });
+    ui.on_scan_finished({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                if let Err(error) = app.borrow_mut().reload(&ui) {
+                    ui.set_library_status(error.to_string().into());
+                }
             }
         }
     });

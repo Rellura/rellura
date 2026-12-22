@@ -27,6 +27,8 @@ export component MainWindow inherits Window {
     in-out property <string> position-text: "0:00";
     in-out property <string> length-text: "0:00";
     in-out property <int> total: 0;
+    in-out property <bool> scanning: false;
+    in-out property <string> library-status;
     in-out property <string> empty-label: "Keine Stücke";
 
     callback filter-edited(string);
@@ -38,6 +40,8 @@ export component MainWindow inherits Window {
     callback seek-by(int);
     callback volume-changed(float);
     callback playback-event();
+    callback rescan();
+    callback scan-finished();
 
     property <length> row-height: 48px;
     property <color> canvas: root.dark ? #121417 : #f7f4ee;
@@ -93,6 +97,13 @@ export component MainWindow inherits Window {
                     }
                 }
                 Button {
+                    text: "Aktualisieren";
+                    enabled: !root.scanning;
+                    clicked => {
+                        root.rescan();
+                    }
+                }
+                Button {
                     text: root.dark ? "Hell" : "Dunkel";
                     clicked => {
                         root.dark = !root.dark;
@@ -101,7 +112,8 @@ export component MainWindow inherits Window {
             }
 
             Text {
-                text: root.tracks.length + " / " + root.total;
+                text: root.tracks.length + " / " + root.total + (root.library-status == "" ? "" : "    " + root.library-status);
+                overflow: elide;
                 color: root.quiet;
                 font-size: 13px;
             }

@@ -12,11 +12,13 @@
 mod catalog;
 mod controller;
 mod gui;
+mod location;
 mod session;
 mod theme;
 
 pub use catalog::ListedTrack;
 pub use controller::{Controller, Deck};
 pub use gui::run_gui;
+pub use location::open_collection;
 pub use session::{Key, Phase, Row, Session};
 pub use theme::{label, motion, palette, Lang, Motion, Palette, Scheme};

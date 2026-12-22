@@ -1,144 +1,81 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, Row};
 
-use crate::scan::{scan_dir, Tag};
+use crate::error::LibraryError;
+use crate::scan::{FileStamp, Tag};
+use crate::schema;
+
+/// Another connection may be writing a scan batch. Waiting is better than failing.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TrackSource {
-    LocalFile,
+/// Where a track comes from. Track ids are unique only within one provider.
+pub enum Provider {
+    Local,
 }
 
-impl TrackSource {
+impl Provider {
     fn as_str(self) -> &'static str {
         match self {
-            Self::LocalFile => "local-file",
+            Self::Local => "local",
         }
     }
 }
 
+/// One row of the collection. For a local file `track_id` is its path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
-    pub source: TrackSource,
-    pub path: PathBuf,
+    pub id: i64,
+    pub provider: Provider,
+    pub track_id: String,
+    pub title: String,
     pub artist: String,
     pub album: String,
-    pub title: String,
+    pub album_artist: String,
+    pub track_number: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub year: Option<u32>,
+    pub duration: Option<Duration>,
+    pub sample_rate_hz: Option<u32>,
+    pub bit_depth: Option<u8>,
 }
 
-#[derive(Debug)]
-pub enum LibraryError {
-    Sqlite(rusqlite::Error),
-    Io(std::io::Error),
-}
-
-impl From<rusqlite::Error> for LibraryError {
-    fn from(value: rusqlite::Error) -> Self {
-        Self::Sqlite(value)
-    }
-}
-
-impl From<std::io::Error> for LibraryError {
-    fn from(value: std::io::Error) -> Self {
-        Self::Io(value)
-    }
-}
-
+/// An open collection. Each thread opens its own.
 pub struct Library {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 impl Library {
+    /// Opens or creates a collection. An older one is upgraded after a backup.
     pub fn open(path: &Path) -> Result<Self, LibraryError> {
-        let connection = Connection::open(path)?;
-        connection.execute_batch(
-            "
-            CREATE TABLE IF NOT EXISTS tracks (
-                id INTEGER PRIMARY KEY,
-                source TEXT NOT NULL,
-                path TEXT NOT NULL UNIQUE,
-                artist TEXT NOT NULL DEFAULT '',
-                album TEXT NOT NULL DEFAULT '',
-                title TEXT NOT NULL DEFAULT ''
-            );
-            CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist);
-            CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album);
-            CREATE INDEX IF NOT EXISTS idx_tracks_title ON tracks(title);
-            ",
-        )?;
+        schema::create_parent(path)?;
+        let mut connection = Connection::open(path)?;
+        connection.busy_timeout(BUSY_TIMEOUT)?;
+        // Before anything is changed: a newer file must stay as it is.
+        schema::migrate(&mut connection, Some(path))?;
+        // Write-ahead log: the window reads while a scan writes.
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "synchronous", "NORMAL")?;
         Ok(Self { connection })
     }
 
+    /// An empty collection that is gone when dropped.
     pub fn in_memory() -> Result<Self, LibraryError> {
-        Self::open(Path::new(":memory:"))
+        let mut connection = Connection::open_in_memory()?;
+        schema::migrate(&mut connection, None)?;
+        Ok(Self { connection })
     }
 
-    pub fn insert(&self, track: &Track) -> Result<(), LibraryError> {
-        self.connection.execute(
-            "INSERT INTO tracks (source, path, artist, album, title) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                track.source.as_str(),
-                track.path.display().to_string(),
-                track.artist,
-                track.album,
-                track.title
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// First row whose artist or title starts with `query`. The indexes serve
-    /// a range, not a leading-wildcard scan.
-    pub fn search_first(&self, query: &str) -> Result<Option<Track>, LibraryError> {
-        let upper = prefix_upper(query);
-        let sql = "
-            SELECT source, path, artist, album, title FROM tracks
-            WHERE (artist >= ?1 AND artist < ?2) OR (title >= ?1 AND title < ?2)
-            ORDER BY artist, title
-            LIMIT 1
-        ";
-        let row = self
-            .connection
-            .query_row(sql, params![query, upper], |row| {
-                Ok(Track {
-                    source: TrackSource::LocalFile,
-                    path: PathBuf::from(row.get::<_, String>(1)?),
-                    artist: row.get(2)?,
-                    album: row.get(3)?,
-                    title: row.get(4)?,
-                })
-            })
-            .optional()?;
-        Ok(row)
-    }
-
-    pub fn import_dir(&self, dir: &Path) -> Result<usize, LibraryError> {
-        let tags = scan_dir(dir)?;
-        let count = tags.len();
-        let tx = self.connection.unchecked_transaction()?;
-        for tag in tags {
-            let track = track_from_tag(tag);
-            tx.execute(
-                "INSERT OR REPLACE INTO tracks (source, path, artist, album, title) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    track.source.as_str(),
-                    track.path.display().to_string(),
-                    track.artist,
-                    track.album,
-                    track.title
-                ],
-            )?;
-        }
-        tx.commit()?;
-        Ok(count)
-    }
-
+    /// Number of tracks.
     pub fn len(&self) -> Result<usize, LibraryError> {
         let count: i64 = self
             .connection
-            .query_row("SELECT COUNT(*) FROM tracks", [], |row| row.get(0))?;
+            .query_row("SELECT count(*) FROM tracks", [], |row| row.get(0))?;
         Ok(usize::try_from(count).unwrap_or(0))
     }
 
@@ -146,109 +83,159 @@ impl Library {
         Ok(self.len()? == 0)
     }
 
-    /// Every track, ordered for the collection list. The window virtualizes drawing.
+    /// Every track in album order.
     pub fn all_tracks(&self) -> Result<Vec<Track>, LibraryError> {
         let mut statement = self.connection.prepare(
-            "SELECT path, artist, album, title FROM tracks
-             ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, title COLLATE NOCASE",
+            "SELECT id, track_id, title, artist, album, album_artist, track_number,
+                    disc_number, year, duration_ms, sample_rate_hz, bit_depth
+             FROM tracks
+             ORDER BY coalesce(nullif(album_artist, ''), artist) COLLATE NOCASE,
+                      album COLLATE NOCASE, disc_number, track_number,
+                      title COLLATE NOCASE, track_id",
         )?;
-        let rows = statement.query_map([], |row| {
-            Ok(Track {
-                source: TrackSource::LocalFile,
-                path: PathBuf::from(row.get::<_, String>(0)?),
-                artist: row.get(1)?,
-                album: row.get(2)?,
-                title: row.get(3)?,
-            })
-        })?;
+        let rows = statement.query_map([], read_track)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
-}
 
-fn prefix_upper(query: &str) -> String {
-    let mut chars: Vec<char> = query.chars().collect();
-    if let Some(last) = chars.last_mut() {
-        *last = char::from_u32(u32::from(*last).saturating_add(1)).unwrap_or(*last);
-    }
-    chars.into_iter().collect()
-}
-
-pub fn track_from_tag(tag: Tag) -> Track {
-    Track {
-        source: TrackSource::LocalFile,
-        path: tag.path,
-        artist: tag.artist,
-        album: tag.album,
-        title: tag.title,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn all_tracks_come_back_in_artist_order() {
-        let library = Library::in_memory().unwrap();
-        library
-            .insert(&Track {
-                source: TrackSource::LocalFile,
-                path: PathBuf::from("/music/b.flac"),
-                artist: "Beta".into(),
-                album: "Second".into(),
-                title: "Two".into(),
-            })
-            .unwrap();
-        library
-            .insert(&Track {
-                source: TrackSource::LocalFile,
-                path: PathBuf::from("/music/a.flac"),
-                artist: "Alpha".into(),
-                album: "First".into(),
-                title: "One".into(),
-            })
-            .unwrap();
-        let tracks = library.all_tracks().unwrap();
-        assert_eq!(tracks.len(), 2);
-        assert_eq!(tracks[0].artist, "Alpha");
-        assert_eq!(tracks[1].title, "Two");
+    /// Ids of the tracks that contain every word of `query` as the start of a word
+    /// in the title, artist, album, or album artist. Accents and case do not matter.
+    /// `None` means the query has no words, so nothing is filtered.
+    pub fn search(&self, query: &str) -> Result<Option<HashSet<i64>>, LibraryError> {
+        let Some(expression) = match_expression(query) else {
+            return Ok(None);
+        };
+        let mut statement = self
+            .connection
+            .prepare_cached("SELECT rowid FROM tracks_fts WHERE tracks_fts MATCH ?1")?;
+        let ids = statement.query_map(params![expression], |row| row.get(0))?;
+        Ok(Some(ids.collect::<Result<_, _>>()?))
     }
 
-    #[test]
-    fn a_row_without_source_is_rejected_by_the_schema() {
-        let library = Library::in_memory().unwrap();
-        let error = library.connection.execute(
-            "INSERT INTO tracks (path, artist, album, title) VALUES ('a', '', '', '')",
-            [],
-        );
-        assert!(error.is_err());
+    /// Folders that were scanned before, so they can be scanned again.
+    pub fn folders(&self) -> Result<Vec<PathBuf>, LibraryError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT path FROM folders ORDER BY path")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0).map(PathBuf::from))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
-    #[test]
-    fn search_returns_the_first_prefixed_row_inside_a_frame() {
-        let library = Library::in_memory().unwrap();
-        let tx = library.connection.unchecked_transaction().unwrap();
-        for index in 0..50_000 {
-            tx.execute(
-                "INSERT INTO tracks (source, path, artist, album, title) VALUES ('local-file', ?1, ?2, 'Album', ?3)",
-                params![
-                    format!("/music/{index}.flac"),
-                    format!("Artist{index:05}"),
-                    format!("Title{index:05}")
-                ],
-            )
-            .unwrap();
+    pub(crate) fn remember_folder(&self, folder: &str) -> Result<(), LibraryError> {
+        self.connection.execute(
+            "INSERT OR IGNORE INTO folders (path) VALUES (?1)",
+            params![folder],
+        )?;
+        Ok(())
+    }
+
+    /// Local files below `folder` with the stamp of their last scan.
+    pub(crate) fn known_files(
+        &self,
+        folder: &str,
+    ) -> Result<HashMap<String, Option<FileStamp>>, LibraryError> {
+        // A range on the unique index. `0` is the character after `/`, so
+        // `/music2` does not count as below `/music`.
+        let base = folder.trim_end_matches('/');
+        let mut statement = self.connection.prepare(
+            "SELECT track_id, modified_ns, size_bytes FROM tracks
+             WHERE provider = 'local' AND track_id > ?1 AND track_id < ?2",
+        )?;
+        let rows = statement.query_map(params![format!("{base}/"), format!("{base}0")], |row| {
+            let stamp = match (row.get(1)?, row.get(2)?) {
+                (Some(modified_ns), Some(size_bytes)) => Some(FileStamp {
+                    modified_ns,
+                    size_bytes,
+                }),
+                _ => None,
+            };
+            Ok((row.get(0)?, stamp))
+        })?;
+        rows.collect::<Result<_, _>>().map_err(Into::into)
+    }
+
+    /// Adds or replaces files in one transaction. A replaced row keeps its id.
+    pub(crate) fn store_files(&mut self, files: &[(Tag, FileStamp)]) -> Result<(), LibraryError> {
+        let transaction = self.connection.transaction()?;
+        {
+            let mut statement = transaction.prepare_cached(
+                "INSERT INTO tracks (provider, track_id, title, artist, album, album_artist,
+                     track_number, disc_number, year, duration_ms, sample_rate_hz, bit_depth,
+                     modified_ns, size_bytes)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+                 ON CONFLICT (provider, track_id) DO UPDATE SET
+                     title = excluded.title, artist = excluded.artist,
+                     album = excluded.album, album_artist = excluded.album_artist,
+                     track_number = excluded.track_number, disc_number = excluded.disc_number,
+                     year = excluded.year, duration_ms = excluded.duration_ms,
+                     sample_rate_hz = excluded.sample_rate_hz, bit_depth = excluded.bit_depth,
+                     modified_ns = excluded.modified_ns, size_bytes = excluded.size_bytes",
+            )?;
+            for (tag, stamp) in files {
+                let duration_ms = tag
+                    .duration
+                    .and_then(|duration| i64::try_from(duration.as_millis()).ok());
+                statement.execute(params![
+                    Provider::Local.as_str(),
+                    tag.path,
+                    tag.title,
+                    tag.artist,
+                    tag.album,
+                    tag.album_artist,
+                    tag.track_number,
+                    tag.disc_number,
+                    tag.year,
+                    duration_ms,
+                    tag.sample_rate_hz,
+                    tag.bit_depth,
+                    stamp.modified_ns,
+                    stamp.size_bytes,
+                ])?;
+            }
         }
-        tx.commit().unwrap();
-        let _ = library.search_first("Artist04999").unwrap();
-        let started = Instant::now();
-        let found = library.search_first("Artist04999").unwrap().expect("row");
-        let elapsed = started.elapsed();
-        assert_eq!(found.artist, "Artist04999");
-        assert!(
-            elapsed < Duration::from_millis(16),
-            "first row took {elapsed:?}"
-        );
+        transaction.commit()?;
+        Ok(())
     }
+
+    pub(crate) fn remove_files(&mut self, paths: &[String]) -> Result<(), LibraryError> {
+        let transaction = self.connection.transaction()?;
+        for path in paths {
+            transaction.execute(
+                "DELETE FROM tracks WHERE provider = 'local' AND track_id = ?1",
+                params![path],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+}
+
+fn read_track(row: &Row<'_>) -> Result<Track, rusqlite::Error> {
+    let duration_ms: Option<i64> = row.get(9)?;
+    Ok(Track {
+        id: row.get(0)?,
+        provider: Provider::Local,
+        track_id: row.get(1)?,
+        title: row.get(2)?,
+        artist: row.get(3)?,
+        album: row.get(4)?,
+        album_artist: row.get(5)?,
+        track_number: row.get(6)?,
+        disc_number: row.get(7)?,
+        year: row.get(8)?,
+        duration: duration_ms
+            .and_then(|ms| u64::try_from(ms).ok())
+            .map(Duration::from_millis),
+        sample_rate_hz: row.get(10)?,
+        bit_depth: row.get(11)?,
+    })
+}
+
+/// Every word becomes a quoted prefix, so nothing typed is read as FTS5 syntax.
+fn match_expression(query: &str) -> Option<String> {
+    let words: Vec<String> = query
+        .split_whitespace()
+        .filter(|word| word.chars().any(char::is_alphanumeric))
+        .map(|word| format!("\"{}\"*", word.replace('"', "\"\"")))
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
 }
