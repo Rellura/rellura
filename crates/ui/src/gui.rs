@@ -13,10 +13,12 @@ use std::time::Duration;
 use player_core::{Nanoseconds, PlaybackState};
 use player_engine_gst::{Event, Output, Player};
 use player_library::{Library, LibraryError, Scan};
-use slint::{ComponentHandle, Model, ModelRc, ModelTracker, Timer, TimerMode};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, Timer, TimerMode};
 
+use crate::art::{for_background, tile, Rgb};
 use crate::catalog::ListedTrack;
 use crate::controller::Controller;
+use crate::covers::{CoverLoader, LoadedCover};
 use crate::location::{locate_collection, open_collection};
 
 slint::include_modules!();
@@ -47,6 +49,7 @@ impl Model for ShownTracks {
             artist: track.artist.as_str().into(),
             album: track.album.as_str().into(),
             title: track.display_title().into(),
+            length: track.duration.map(length_text).unwrap_or_default().into(),
         })
     }
 
@@ -68,6 +71,11 @@ struct App {
     events: Receiver<Event>,
     quiet_polls: u32,
     scan: Option<BackgroundScan>,
+    covers: CoverLoader,
+    /// Path of the track on screen.
+    now: Option<String>,
+    /// Counts the tracks shown, so a late cover is recognised.
+    cover_request: u64,
 }
 
 impl App {
@@ -78,7 +86,7 @@ impl App {
             .map(|track| track.id);
         let tracks = self.library.all_tracks()?;
         self.catalog = Rc::new(tracks.into_iter().map(ListedTrack::from).collect());
-        ui.set_total(i32::try_from(self.catalog.len()).unwrap_or(i32::MAX));
+        ui.set_collection_empty(self.catalog.is_empty());
         self.show_matches(ui)?;
         // The same track stays selected, wherever it is now.
         let row = (0..self.shown.len())
@@ -110,7 +118,40 @@ impl App {
             shown: self.shown.clone(),
         }));
         ui.set_selected(0);
+        ui.set_count_text(count_text(self.shown.len(), self.catalog.len()).into());
+        self.mark_current(ui);
         Ok(())
+    }
+
+    fn mark_current(&self, ui: &MainWindow) {
+        let row = self
+            .now
+            .as_ref()
+            .and_then(|now| self.shown_tracks().position(|track| track.path == *now))
+            .and_then(|row| i32::try_from(row).ok());
+        ui.set_current_row(row.unwrap_or(-1));
+    }
+
+    /// Draws a track that was not on screen before, and asks for its cover.
+    fn show_track(&mut self, ui: &MainWindow, track: &ListedTrack) {
+        ui.set_now_title(track.display_title().into());
+        ui.set_now_artist(track.artist.as_str().into());
+        ui.set_now_album(track.album.as_str().into());
+        self.now = Some(track.path.clone());
+        self.cover_request += 1;
+        self.covers.request(self.cover_request, &track.path);
+        self.mark_current(ui);
+    }
+
+    fn show_cover(&self, ui: &MainWindow, request: u64, cover: Option<LoadedCover>) {
+        // A cover that took too long belongs to an earlier track.
+        if request != self.cover_request {
+            return;
+        }
+        if let Some(track) = self.controller.current() {
+            let (art, light) = art_for(track, cover);
+            ui.invoke_show_art(art, light);
+        }
     }
 
     fn shown_track(&self, row: usize) -> Option<&ListedTrack> {
@@ -160,16 +201,18 @@ impl App {
         }
         let snapshot = self.controller.snapshot();
         let playing = snapshot.state == PlaybackState::Playing;
-        if let Some(track) = self.controller.current() {
-            ui.set_now_title(track.display_title().into());
-            ui.set_now_artist(track.artist.as_str().into());
-            ui.set_now_album(track.album.as_str().into());
+        let changed = self
+            .controller
+            .current()
+            .filter(|track| self.now.as_ref() != Some(&track.path))
+            .cloned();
+        if let Some(track) = changed {
+            self.show_track(ui, &track);
         }
         ui.set_playing(playing);
         if let Some(output) = &snapshot.output {
             ui.set_device(output.as_str().into());
         }
-        ui.set_loading(snapshot.loading);
         ui.set_length_text(clock(snapshot.length).into());
         ui.set_seekable(
             snapshot.length.get() > 0 && (playing || snapshot.state == PlaybackState::Paused),
@@ -182,6 +225,59 @@ impl App {
         self.quiet_polls = if playing { 0 } else { self.quiet_polls + 1 };
         self.quiet_polls < QUIET_LIMIT
     }
+}
+
+/// The picture, or a drawn tile without one, and the light behind the player.
+#[must_use]
+pub fn art_for(track: &ListedTrack, cover: Option<LoadedCover>) -> (CoverArt, Color) {
+    let tile = tile(&track.artist, &track.album);
+    let light = cover
+        .as_ref()
+        .map_or_else(|| for_background(tile.light), |cover| cover.light);
+    let art = CoverArt {
+        has_picture: cover.is_some(),
+        picture: cover
+            .map(|cover| Image::from_rgba8(cover.pixels))
+            .unwrap_or_default(),
+        initials: tile.initials.into(),
+        light: color(tile.light),
+        dark: color(tile.dark),
+    };
+    (art, color(light))
+}
+
+fn color(rgb: Rgb) -> Color {
+    let [red, green, blue] = rgb.map(|value| (value * 255.0).round() as u8);
+    Color::from_rgb_u8(red, green, blue)
+}
+
+fn length_text(duration: Duration) -> String {
+    clock(Nanoseconds::from_nanos(
+        i64::try_from(duration.as_nanos()).unwrap_or(i64::MAX),
+    ))
+}
+
+/// `37 von 11.515 Stücken`, or only the total when all are shown.
+fn count_text(shown: usize, total: usize) -> String {
+    match (shown, total) {
+        (_, 0) => String::new(),
+        (1, 1) => "1 Stück".to_owned(),
+        _ if shown == total => format!("{} Stücke", grouped(total)),
+        _ => format!("{} von {} Stücken", grouped(shown), grouped(total)),
+    }
+}
+
+/// Thousands separated by a dot, as usual in German.
+fn grouped(number: usize) -> String {
+    let digits = number.to_string();
+    let mut text = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            text.push('.');
+        }
+        text.push(digit);
+    }
+    text
 }
 
 /// `m:ss`, or `h:mm:ss` from one hour.
@@ -314,6 +410,7 @@ pub fn run_gui() -> ExitCode {
         }
     };
     let events = forward_events(&ui, events);
+    let (covers, cover_inbox) = cover_loader(&ui);
     let app = Rc::new(RefCell::new(App {
         library,
         catalog: Rc::default(),
@@ -323,13 +420,28 @@ pub fn run_gui() -> ExitCode {
         events,
         quiet_polls: 0,
         scan: None,
+        covers,
+        now: None,
+        cover_request: 0,
     }));
     if let Err(error) = app.borrow_mut().reload(&ui) {
         eprintln!("Sammlung konnte nicht gelesen werden: {error}");
         return ExitCode::from(1);
     }
     connect(&ui, &app);
+    ui.on_cover_loaded({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                while let Ok((request, cover)) = cover_inbox.try_recv() {
+                    app.borrow().show_cover(&ui, request, cover);
+                }
+            }
+        }
+    });
     app.borrow_mut().rescan(&ui);
+    // Polls for a second, which is enough to learn the name of the output.
+    ui.invoke_playback_event();
 
     ui.invoke_focus_list();
     let result = ui.run();
@@ -340,6 +452,20 @@ pub fn run_gui() -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+type CoverResult = (u64, Option<LoadedCover>);
+
+/// Covers arrive in the returned inbox. The window is woken for each one.
+fn cover_loader(ui: &MainWindow) -> (CoverLoader, Receiver<CoverResult>) {
+    let (sender, inbox) = channel();
+    let ui = ui.as_weak();
+    let loader = CoverLoader::new(move |request, cover| {
+        // Both fail only when the window is gone.
+        let _ = sender.send((request, cover));
+        let _ = ui.upgrade_in_event_loop(|ui| ui.invoke_cover_loaded());
+    });
+    (loader, inbox)
 }
 
 /// Wakes the window for every event. The refresh timer rests while paused, and a
@@ -469,6 +595,14 @@ mod tests {
         assert_eq!(clock(Nanoseconds::from_secs(0)), "0:00");
         assert_eq!(clock(Nanoseconds::from_secs(65)), "1:05");
         assert_eq!(clock(Nanoseconds::from_secs(3_605)), "1:00:05");
+    }
+
+    #[test]
+    fn the_count_names_both_numbers_only_when_filtered() {
+        assert_eq!(count_text(0, 0), "");
+        assert_eq!(count_text(1, 1), "1 Stück");
+        assert_eq!(count_text(11_515, 11_515), "11.515 Stücke");
+        assert_eq!(count_text(0, 1_234_567), "0 von 1.234.567 Stücken");
     }
 
     #[test]

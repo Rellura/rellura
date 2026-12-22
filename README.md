@@ -57,10 +57,14 @@ The collection is `$XDG_DATA_HOME/strawberry-rs/collection.db`, by default below
 `~/.local/share`. On first use a `collection.db` in the current directory is
 copied there and left as it is. An upgrade writes a backup next to the file first.
 
+The window is always dark, see `docs/adr/0005-dark-only.md`. Covers come from the
+tags or from `cover`, `folder`, `front`, or `album` (`.jpg`, `.png`) next to the
+file. Titles like `01|Artist - Title` are split for the screen only.
+
 The list only builds the visible rows. Enter plays the selected track
 and queues the rows below it. Searching afterwards does not change the queue.
 Space pauses, `n` and `p` change the track, left and right seek ten seconds,
-`/` focuses search.
+`/` focuses search, `?` shows all keys.
 
 ## Check
 

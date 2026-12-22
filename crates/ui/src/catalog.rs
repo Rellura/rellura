@@ -2,7 +2,11 @@
 #![forbid(unsafe_code)]
 //! Tracks as the window lists them.
 
+use std::time::Duration;
+
 use player_library::{Tag, Track};
+
+use crate::tidy::tidy;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ListedTrack {
@@ -12,16 +16,16 @@ pub struct ListedTrack {
     pub album: String,
     pub title: String,
     pub path: String,
+    pub duration: Option<Duration>,
 }
 
 impl From<Track> for ListedTrack {
     fn from(track: Track) -> Self {
         Self {
             id: track.id,
-            artist: track.artist,
-            album: track.album,
-            title: track.title,
             path: track.track_id,
+            duration: track.duration,
+            ..Self::tidied(&track.title, &track.artist, &track.album)
         }
     }
 }
@@ -29,16 +33,24 @@ impl From<Track> for ListedTrack {
 impl From<Tag> for ListedTrack {
     fn from(tag: Tag) -> Self {
         Self {
-            id: 0,
-            artist: tag.artist,
-            album: tag.album,
-            title: tag.title,
             path: tag.path,
+            duration: tag.duration,
+            ..Self::tidied(&tag.title, &tag.artist, &tag.album)
         }
     }
 }
 
 impl ListedTrack {
+    fn tidied(title: &str, artist: &str, album: &str) -> Self {
+        let (title, artist) = tidy(title, artist);
+        Self {
+            title: title.to_owned(),
+            artist: artist.to_owned(),
+            album: album.trim().to_owned(),
+            ..Self::default()
+        }
+    }
+
     /// The title, or the file name for an untagged file.
     #[must_use]
     pub fn display_title(&self) -> &str {

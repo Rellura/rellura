@@ -188,7 +188,7 @@ impl<D: Deck> Controller<D> {
                 self.play_follower()
             }
             EventKind::OutputLost { output } => {
-                self.problem = Some(format!("Tonausgabe getrennt: {output}"));
+                self.problem = Some(format!("Pausiert, Tonausgabe getrennt: {output}"));
                 true
             }
             EventKind::OutputReturned => {
@@ -448,7 +448,7 @@ mod tests {
         };
         assert!(c.on_event(event(1, lost)));
         assert_eq!(at(&c), "a");
-        assert_eq!(c.problem(), Some("Tonausgabe getrennt: USB"));
+        assert_eq!(c.problem(), Some("Pausiert, Tonausgabe getrennt: USB"));
         c.on_event(event(1, EventKind::OutputReturned));
         assert_eq!(c.problem(), None);
         let elsewhere = EventKind::OutputElsewhere {

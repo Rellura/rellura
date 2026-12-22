@@ -9,16 +9,19 @@
 //! window code allows unsafe inside its own macros, so the crate lint cannot
 //! forbid it.
 
+pub mod art;
 mod catalog;
 mod controller;
+pub mod covers;
 mod gui;
 mod location;
 mod session;
 mod theme;
+pub mod tidy;
 
 pub use catalog::ListedTrack;
 pub use controller::{Controller, Deck};
 pub use gui::run_gui;
 pub use location::open_collection;
 pub use session::{Key, Phase, Row, Session};
-pub use theme::{label, motion, palette, Lang, Motion, Palette, Scheme};
+pub use theme::{label, motion, Lang, Motion};

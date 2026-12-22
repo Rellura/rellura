@@ -1,0 +1,173 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Image {
+    in property <color> tint: Theme.soft;
+    colorize: root.tint;
+    width: 20px;
+    height: 20px;
+}
+
+export component IconButton {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    // The one main button of the window.
+    in property <bool> primary;
+    in property <length> size: 40px;
+    callback clicked();
+
+    width: root.size;
+    height: root.size;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        border-radius: self.height / 2;
+        background: root.primary ? (touch.has-hover ? Theme.accent.brighter(12%) : Theme.accent) : (touch.has-hover && root.enabled ? Theme.raised : transparent);
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: root.primary ? Theme.ink : Theme.accent;
+        animate background {
+            duration: Theme.quick;
+        }
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.primary ? 24px : 20px;
+        height: self.width;
+        source: root.icon;
+        opacity: root.enabled ? 1 : 0.4;
+        tint: root.primary ? Theme.on-accent : (touch.has-hover ? Theme.ink : Theme.soft);
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A thin line that can be dragged. It grows a handle under the pointer.
+export component LineSlider {
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    in property <string> label;
+    in property <float> step: 0.05;
+    in property <length> thickness: 3px;
+    // How far the line stays away from the edges, so the handle fits.
+    in property <length> inset: 0px;
+    out property <bool> dragging: touch.pressed;
+    callback changed(float);
+    callback released(float);
+
+    property <bool> active: root.enabled && (touch.has-hover || touch.pressed || focus.has-focus);
+    property <length> reach: root.width - 2 * root.inset;
+
+    height: 16px;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: Math.round(root.value * 100);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: root.step * 100;
+    accessible-action-increment => {
+        root.set(root.value + root.step);
+    }
+    accessible-action-decrement => {
+        root.set(root.value - root.step);
+    }
+
+    function set(value: float) {
+        root.value = Math.clamp(value, 0, 1);
+        root.changed(root.value);
+        root.released(root.value);
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.RightArrow) {
+                root.set(root.value + root.step);
+                return accept;
+            }
+            if (event.text == Key.LeftArrow) {
+                root.set(root.value - root.step);
+                return accept;
+            }
+            reject
+        }
+    }
+
+    track := Rectangle {
+        x: root.inset;
+        width: root.reach;
+        height: root.active ? root.thickness + 2px : root.thickness;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: #ffffff24;
+        clip: true;
+        animate height {
+            duration: Theme.quick;
+        }
+
+        Rectangle {
+            x: 0;
+            width: parent.width * root.value;
+            background: Theme.accent;
+        }
+    }
+
+    Rectangle {
+        width: 14px;
+        height: 14px;
+        border-radius: 7px;
+        x: root.inset + root.reach * root.value - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        background: Theme.ink;
+        opacity: root.active ? 1 : 0;
+        animate opacity {
+            duration: Theme.quick;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function follow() {
+            root.value = Math.clamp((self.mouse-x - root.inset) / root.reach, 0, 1);
+            root.changed(root.value);
+        }
+        moved => {
+            self.follow();
+        }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) {
+                    self.follow();
+                } else if (event.kind == PointerEventKind.up) {
+                    root.released(root.value);
+                }
+            }
+        }
+    }
+}

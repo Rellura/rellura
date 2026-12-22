@@ -11,7 +11,7 @@ not a port of `Song`, the streaming clients, or a video player.
   chooser. Advanced profiles name which stage may touch the samples.
 - Response. Filtering the library does not run on the audio path.
 - Appearance. Cover, type, and transport carry the window. Little chrome.
-  Dark and light are both specified. Motion is only on a track change, and it
+  Dark only, see ADR 0005. Motion is only on a track change, and it
   honors reduced motion.
 
 ## Frozen until those goals hold in daily use

@@ -2,25 +2,11 @@
 #![forbid(unsafe_code)]
 //! Appearance tokens.
 //!
-//! Dark and light are both complete. Motion exists only for a track change,
+//! The colours are in `ui/theme.slint`. Motion exists only for a track change,
 //! and a reduced-motion preference sets that duration to zero.
 //! Time in the shell uses tabular figures; the token records that choice.
 
 use std::time::Duration;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scheme {
-    Dark,
-    Light,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Palette {
-    pub background: &'static str,
-    pub foreground: &'static str,
-    pub accent: &'static str,
-    pub muted: &'static str,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Motion {
@@ -32,24 +18,6 @@ pub struct Motion {
 pub enum Lang {
     De,
     En,
-}
-
-#[must_use]
-pub fn palette(scheme: Scheme) -> Palette {
-    match scheme {
-        Scheme::Dark => Palette {
-            background: "#121417",
-            foreground: "#f4f1ea",
-            accent: "#d7a15a",
-            muted: "#8b8680",
-        },
-        Scheme::Light => Palette {
-            background: "#f7f4ee",
-            foreground: "#1c1a17",
-            accent: "#8a5a12",
-            muted: "#6e6a64",
-        },
-    }
 }
 
 #[must_use]
@@ -86,14 +54,6 @@ pub fn label(lang: Lang, id: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn both_schemes_have_distinct_backgrounds() {
-        assert_ne!(
-            palette(Scheme::Dark).background,
-            palette(Scheme::Light).background
-        );
-    }
 
     #[test]
     fn reduced_motion_removes_the_track_change() {

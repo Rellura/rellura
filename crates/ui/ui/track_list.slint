@@ -1,0 +1,121 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon } from "controls.slint";
+
+export struct Track {
+    artist: string,
+    album: string,
+    title: string,
+    length: string,
+}
+
+component PlayingMark {
+    in property <bool> moving;
+    width: 14px;
+    height: 14px;
+    for tall[index] in [0.55, 1.0, 0.7]: Rectangle {
+        // Each bar swings at its own pace while music plays, and rests otherwise.
+        property <float> swing: root.moving ? 0.5 + 0.5 * Math.abs(Math.sin(animation-tick() / 1s * (150deg + index * 47deg) + index * 60deg)) : 1;
+        x: index * 5px;
+        width: 3px;
+        height: parent.height * tall * self.swing;
+        y: parent.height - self.height;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
+}
+
+export component TrackRow {
+    in property <Track> track;
+    in property <bool> selected;
+    in property <bool> current;
+    in property <bool> playing;
+    callback clicked();
+
+    Rectangle {
+        y: 1px;
+        height: parent.height - 2px;
+        border-radius: 10px;
+        background: root.selected ? Theme.raised : (touch.has-hover ? Theme.surface : transparent);
+        animate background {
+            duration: Theme.quick;
+        }
+    }
+
+    if root.current: PlayingMark {
+        x: 16px;
+        y: (parent.height - self.height) / 2;
+        moving: root.playing;
+    }
+
+    VerticalLayout {
+        x: 46px;
+        width: parent.width - 46px - 84px;
+        alignment: center;
+        spacing: 3px;
+        Text {
+            text: root.track.title == "" ? "Ohne Titel" : root.track.title;
+            color: root.current ? Theme.accent : Theme.ink;
+            font-size: 14px;
+            font-weight: 500;
+            overflow: elide;
+        }
+        if root.track.artist != "" || root.track.album != "": Text {
+            text: root.track.artist + (root.track.album == "" || root.track.artist == "" ? "" : "  ·  ") + root.track.album;
+            color: root.selected ? Theme.soft : Theme.faint;
+            font-size: 12px;
+            overflow: elide;
+        }
+    }
+
+    Text {
+        x: parent.width - self.width - 16px;
+        width: 60px;
+        height: 100%;
+        text: root.track.length;
+        color: Theme.faint;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component EmptyList {
+    in property <image> icon;
+    in property <string> headline;
+    in property <string> hint;
+    VerticalLayout {
+        alignment: center;
+        spacing: 10px;
+        HorizontalLayout {
+            alignment: center;
+            Icon {
+                width: 36px;
+                height: 36px;
+                source: root.icon;
+                tint: Theme.faint;
+            }
+        }
+        Text {
+            text: root.headline;
+            color: Theme.ink;
+            font-size: 18px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.hint;
+            color: Theme.soft;
+            font-size: 14px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+}

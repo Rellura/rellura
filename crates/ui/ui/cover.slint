@@ -1,0 +1,54 @@
+import { Theme } from "theme.slint";
+
+export struct CoverArt {
+    // Without a picture the tile below is drawn instead.
+    has-picture: bool,
+    picture: image,
+    initials: string,
+    light: color,
+    dark: color,
+}
+
+export component Cover {
+    in property <CoverArt> art;
+    in property <length> radius: 14px;
+
+    Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        background: @linear-gradient(145deg, root.art.light 0%, root.art.dark 100%);
+
+        if !root.art.has-picture: Rectangle {
+            // Quiet grooves, like a record seen from above.
+            for step in [0.98, 0.84, 0.70, 0.56]: Rectangle {
+                width: parent.width * step;
+                height: self.width;
+                border-radius: self.width / 2;
+                border-width: 1px;
+                border-color: #ffffff12;
+            }
+            Text {
+                text: root.art.initials;
+                color: #ffffffd9;
+                font-family: Theme.title-font;
+                font-weight: 600;
+                font-size: max(1px, root.width * 0.22);
+                letter-spacing: root.width * 0.004;
+            }
+        }
+        if root.art.has-picture: Image {
+            width: 100%;
+            height: 100%;
+            source: root.art.picture;
+            image-fit: cover;
+            image-rendering: smooth;
+        }
+    }
+
+    // A hairline keeps dark covers from melting into the background.
+    Rectangle {
+        border-radius: root.radius;
+        border-width: 1px;
+        border-color: #ffffff17;
+    }
+}

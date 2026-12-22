@@ -1,0 +1,24 @@
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+import "fonts/InterDisplay-SemiBold.ttf";
+
+// Every colour and size of the window. Text keeps a contrast of at least 4.5:1
+// on `raised`, the lightest surface it stands on.
+export global Theme {
+    out property <color> canvas: #0c0d10;
+    out property <color> surface: #15171b;
+    out property <color> raised: #1f2227;
+    out property <color> line: #ffffff14;
+
+    out property <color> ink: #f4f2ee;
+    out property <color> soft: #b3b0ab;
+    out property <color> faint: #918f8b;
+    out property <color> accent: #ecb468;
+    out property <color> on-accent: #17120a;
+
+    out property <string> text-font: "Inter";
+    out property <string> title-font: "Inter Display";
+    out property <duration> quick: 140ms;
+    out property <duration> calm: 320ms;
+}

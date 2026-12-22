@@ -6,11 +6,13 @@
 
 #![forbid(unsafe_code)]
 
+mod cover;
 mod error;
 mod scan;
 mod schema;
 mod store;
 
+pub use cover::read_cover;
 pub use error::LibraryError;
 pub use scan::{read_tags, Scan, ScanProblem, ScanProgress, ScanReport, Tag};
 pub use schema::adopt_collection;

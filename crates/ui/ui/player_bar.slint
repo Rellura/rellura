@@ -1,0 +1,164 @@
+import { Theme } from "theme.slint";
+import { Icon, IconButton, LineSlider } from "controls.slint";
+import { Cover, CoverArt } from "cover.slint";
+
+export component PlayerBar {
+    in property <CoverArt> art;
+    in property <string> title;
+    in property <string> artist;
+    // Shows cover and title here, when the window has no room for the large ones.
+    in property <bool> compact;
+    in property <bool> playing;
+    in property <bool> seekable;
+    in-out property <float> progress;
+    in-out property <float> volume;
+    in property <string> position-text;
+    in property <string> length-text;
+    in property <string> device;
+    out property <bool> seeking: line.dragging;
+    callback play-pause();
+    callback next-track();
+    callback previous-track();
+    callback seek-to(float);
+    callback volume-changed(float);
+
+    height: 84px;
+
+    Rectangle {
+        background: Theme.surface.with-alpha(0.72);
+    }
+
+    line := LineSlider {
+        y: -8px;
+        width: 100%;
+        value <=> root.progress;
+        enabled: root.seekable;
+        label: "Position";
+        step: 0.02;
+        released(value) => {
+            root.seek-to(value);
+        }
+    }
+
+    // Left
+    HorizontalLayout {
+        x: 20px;
+        width: (parent.width - controls.width) / 2 - 36px;
+        spacing: 14px;
+        alignment: start;
+        if root.compact: VerticalLayout {
+            alignment: center;
+            Cover {
+                width: 48px;
+                height: 48px;
+                radius: 7px;
+                art: root.art;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            if root.compact: Text {
+                text: root.title;
+                color: Theme.ink;
+                font-size: 14px;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if root.compact && root.artist != "": Text {
+                text: root.artist;
+                color: Theme.soft;
+                font-size: 12px;
+                overflow: elide;
+            }
+            if !root.compact: Text {
+                text: root.position-text + "  /  " + root.length-text;
+                color: Theme.soft;
+                font-size: 14px;
+            }
+        }
+    }
+
+    controls := HorizontalLayout {
+        x: (parent.width - self.width) / 2;
+        width: 160px;
+        spacing: 12px;
+        alignment: center;
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/previous.svg");
+                label: "Vorheriger";
+                clicked => {
+                    root.previous-track();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                size: 52px;
+                primary: true;
+                icon: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
+                label: root.playing ? "Pause" : "Wiedergabe";
+                clicked => {
+                    root.play-pause();
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            IconButton {
+                icon: @image-url("icons/next.svg");
+                label: "Nächster";
+                clicked => {
+                    root.next-track();
+                }
+            }
+        }
+    }
+
+    // Right
+    HorizontalLayout {
+        x: parent.width - self.width - 24px;
+        width: (parent.width - controls.width) / 2 - 36px;
+        spacing: 10px;
+        alignment: end;
+        if !root.compact && root.device != "": VerticalLayout {
+            alignment: center;
+            Icon {
+                width: 18px;
+                source: @image-url("icons/output.svg");
+            }
+        }
+        if !root.compact && root.device != "": Text {
+            text: root.device;
+            color: Theme.soft;
+            font-size: 14px;
+            vertical-alignment: center;
+            overflow: elide;
+            accessible-label: "Ausgabe: " + root.device;
+        }
+        Rectangle {
+            width: root.compact ? 0px : 12px;
+        }
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                source: @image-url("icons/volume.svg");
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            LineSlider {
+                width: 112px;
+                inset: 7px;
+                label: "Lautstärke";
+                value <=> root.volume;
+                changed(value) => {
+                    root.volume-changed(value);
+                }
+            }
+        }
+    }
+}
