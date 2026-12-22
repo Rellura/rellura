@@ -20,7 +20,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use player_core::{Nanoseconds, PlaybackState, TrackId, Transport};
 
-use crate::outputs::{read_devices, OutputChange, OutputWatch};
+use crate::outputs::{read_devices, stream_device, OutputChange, OutputWatch};
 
 const REQUEST_LIMIT: usize = 64;
 /// Position is read at most thirty times a second, and only while playing.
@@ -32,6 +32,13 @@ const DRAIN_LIMIT: Duration = Duration::from_millis(700);
 /// A change can be announced a moment before the list shows it. The list is read
 /// at once and again after this.
 const OUTPUTS_SETTLE: Duration = Duration::from_millis(200);
+
+/// How long the server may take to move the paused stream to a returned device.
+/// After that the stream is opened again, once, with the same limit.
+const MOVE_LIMIT: Duration = Duration::from_secs(2);
+
+/// How often the stream is asked where it is meanwhile.
+const MOVE_INTERVAL: gst::ClockTime = gst::ClockTime::from_mseconds(20);
 
 /// Something the pipeline can open. The URI may expire, so it is never identity.
 #[derive(Clone, PartialEq, Eq)]
@@ -91,6 +98,9 @@ pub enum EventKind {
     OutputLost { output: String },
     /// The same output is back and playback went on.
     OutputReturned,
+    /// The device is back, but the system plays this stream on `output`.
+    /// Playback stays paused until the user wants it there.
+    OutputElsewhere { output: String },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +215,7 @@ impl Player {
             requested_at: None,
             draining: None,
             parked: None,
+            returning: None,
             monitor,
             outputs_changed,
             outputs_settle_at: None,
@@ -359,6 +370,13 @@ struct Parked {
     announced: bool,
 }
 
+/// The lost device is the default again, and the stream is not confirmed on it.
+struct Returning {
+    device: String,
+    since: Instant,
+    reopened: bool,
+}
+
 struct Worker {
     pipeline: gst::Pipeline,
     bus: gst::Bus,
@@ -380,6 +398,7 @@ struct Worker {
     /// Set after a failed preload, see [`DRAIN_LIMIT`].
     draining: Option<Drain>,
     parked: Option<Parked>,
+    returning: Option<Returning>,
     /// Only for the system output.
     monitor: Option<gst::DeviceMonitor>,
     outputs_changed: Arc<AtomicBool>,
@@ -410,10 +429,18 @@ impl Worker {
                 self.outputs_settle_at = None;
                 self.check_outputs();
             }
+            self.check_returning();
             // Without a reason to look again, sleep until something happens.
-            let poll = self.transport.state() == PlaybackState::Playing
-                || self.outputs_settle_at.is_some();
-            let message = self.bus.timed_pop(poll.then_some(POSITION_INTERVAL));
+            let poll = if self.returning.is_some() {
+                Some(MOVE_INTERVAL)
+            } else if self.transport.state() == PlaybackState::Playing
+                || self.outputs_settle_at.is_some()
+            {
+                Some(POSITION_INTERVAL)
+            } else {
+                None
+            };
+            let message = self.bus.timed_pop(poll);
             if let Some(message) = message {
                 self.handle_message(&message);
             }
@@ -470,8 +497,18 @@ impl Worker {
     }
 
     fn start(&mut self, media: Media, next: Option<Media>, at: Option<Nanoseconds>) {
-        self.halt(gst::State::Ready);
         self.accept_output();
+        self.transport.load(media.id.clone());
+        self.transport.play();
+        self.requested_at = Some(Instant::now());
+        self.open(media, next, at);
+        self.set_state(gst::State::Playing);
+    }
+
+    /// Hands the track to the pipeline without making a sound. With a position it
+    /// is paused there, otherwise it waits to be started.
+    fn open(&mut self, media: Media, next: Option<Media>, at: Option<Nanoseconds>) {
+        self.halt(gst::State::Ready);
         self.parked = None;
         self.announce = true;
         {
@@ -479,9 +516,6 @@ impl Worker {
             slots.next = next;
             slots.expected.push_back(media.clone());
         }
-        self.transport.load(media.id.clone());
-        self.transport.play();
-        self.requested_at = Some(Instant::now());
         self.pipeline.set_property("uri", &media.uri);
         self.current = Some(media);
         {
@@ -498,22 +532,20 @@ impl Worker {
             let _ = self.pipeline.state(gst::ClockTime::from_seconds(5));
             self.seek_pipeline(at);
         }
-        self.set_state(gst::State::Playing);
     }
 
     /// Opens the current track again, when its source is already gone or the
-    /// pipeline fell over because of the follower.
+    /// pipeline fell over because of the follower. A paused track stays silent.
     fn reopen(&mut self, next: Option<Media>, at: Nanoseconds, announced: bool) {
         let Some(media) = self.current.clone() else {
             return;
         };
-        let paused = self.transport.state() == PlaybackState::Paused;
-        self.start(media, next, Some(at));
-        self.announce = !announced;
-        if paused {
-            self.transport.pause();
-            self.set_state(gst::State::Paused);
+        if self.transport.state() == PlaybackState::Paused {
+            self.open(media, next, Some(at));
+        } else {
+            self.start(media, next, Some(at));
         }
+        self.announce = !announced;
     }
 
     /// Starts the pipeline, and opens it again first if the output had failed.
@@ -526,6 +558,7 @@ impl Worker {
 
     /// The user wants sound now, on whatever output there is.
     fn accept_output(&mut self) {
+        self.returning = None;
         if !self.transport.sink_present() {
             self.outputs.accept();
             self.transport.sink_returned();
@@ -541,6 +574,7 @@ impl Worker {
         let was_playing = self.transport.state() == PlaybackState::Playing;
         match change {
             Some(OutputChange::Lost(output)) => {
+                self.returning = None;
                 self.transport.sink_lost();
                 if was_playing {
                     self.set_state(gst::State::Paused);
@@ -549,22 +583,69 @@ impl Worker {
                 }
             }
             Some(OutputChange::Returned) => {
-                self.transport.sink_returned();
-                if self.transport.state() == PlaybackState::Playing && !was_playing {
-                    self.play_pipeline();
-                    self.publish_state();
-                    self.emit(EventKind::OutputReturned);
+                // The new default says nothing about the stream. Playing now could
+                // be heard on the device it is still on.
+                let device = self.outputs.key().map(str::to_owned);
+                match device.filter(|_| self.transport.resumes_with_sink()) {
+                    Some(device) => {
+                        self.returning = Some(Returning {
+                            device,
+                            since: Instant::now(),
+                            reopened: false,
+                        });
+                    }
+                    None => self.transport.sink_returned(),
                 }
             }
             None => {}
         }
     }
 
-    /// The sink reported an error. The track is not to blame, so it stays loaded.
-    fn output_failed(&mut self, message: String) {
-        if self.parked.is_some() || self.current.is_none() {
+    /// Resumes as soon as the paused stream is on the returned device.
+    fn check_returning(&mut self) {
+        let Some(returning) = &mut self.returning else {
+            return;
+        };
+        let late = returning.since.elapsed() > MOVE_LIMIT;
+        // After a failure there is no stream to wait for.
+        if !returning.reopened && (late || self.parked.is_some()) {
+            returning.reopened = true;
+            returning.since = Instant::now();
+            let parked = match self.parked.take() {
+                Some(parked) => parked,
+                None => self.park(),
+            };
+            self.reopen(parked.next, parked.position, parked.announced);
             return;
         }
+        match stream_device(&self.pipeline) {
+            Some(device) if device == returning.device => {
+                self.returning = None;
+                self.transport.sink_returned();
+                self.set_state(gst::State::Playing);
+                self.publish_state();
+                self.emit(EventKind::OutputReturned);
+            }
+            device if late => {
+                self.returning = None;
+                let output = self.output_name(&device.unwrap_or_default());
+                self.emit(EventKind::OutputElsewhere { output });
+            }
+            _ => {}
+        }
+    }
+
+    /// The name on screen for a device key.
+    fn output_name(&self, key: &str) -> String {
+        self.monitor
+            .iter()
+            .flat_map(read_devices)
+            .find(|device| device.key == key)
+            .map_or_else(|| key.to_owned(), |device| device.name)
+    }
+
+    /// Closes the pipeline and keeps what is needed to go on later.
+    fn park(&mut self) -> Parked {
         let next = {
             let mut slots = lock(&self.slots);
             let armed = if self.handed_over(&slots) {
@@ -580,6 +661,16 @@ impl Worker {
             announced: self.started || !self.announce,
         };
         self.halt(gst::State::Null);
+        parked
+    }
+
+    /// The sink reported an error. The track is not to blame, so it stays loaded.
+    fn output_failed(&mut self, message: String) {
+        if self.parked.is_some() || self.current.is_none() {
+            return;
+        }
+        let parked = self.park();
+        self.returning = None;
         self.parked = Some(parked);
         self.transport.sink_lost();
         self.publish_state();

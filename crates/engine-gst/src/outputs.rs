@@ -95,9 +95,26 @@ impl OutputWatch {
         self.lost = None;
     }
 
+    /// Key of the current default.
+    pub fn key(&self) -> Option<&str> {
+        self.default.as_ref().map(|device| device.key.as_str())
+    }
+
     pub fn name(&self) -> Option<&str> {
         self.default.as_ref().map(|device| device.name.as_str())
     }
+}
+
+/// Where the server plays the open stream right now. `None` when the sink cannot
+/// tell, or when no stream is open.
+pub(crate) fn stream_device(pipeline: &gst::Pipeline) -> Option<String> {
+    pipeline
+        .iterate_recurse()
+        .into_iter()
+        .flatten()
+        .find(|element| element.find_property("current-device").is_some())
+        .and_then(|sink| sink.property::<Option<String>>("current-device"))
+        .filter(|device| !device.is_empty())
 }
 
 /// Outputs of the sound server.

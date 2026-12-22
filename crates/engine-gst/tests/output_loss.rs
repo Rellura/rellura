@@ -4,9 +4,12 @@
 //! Ignored by default, because it needs a server it may break. Run it with
 //! `scripts/test-output-loss.sh`, which starts a private one.
 
-use std::path::Path;
-use std::process::Command;
+use std::io::Read;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use player_core::{PlaybackState, TrackId};
@@ -27,20 +30,76 @@ fn plug_in() {
     shell("pactl load-module module-null-sink sink_name=usb sink_properties=device.description=USB >/dev/null");
 }
 
-fn silence(path: &Path, seconds: u32) {
-    let status = Command::new("gst-launch-1.0")
-        .args([
-            "-q",
-            "audiotestsrc",
-            "wave=silence",
-            "samplesperbuffer=4410",
-        ])
-        .arg(format!("num-buffers={}", seconds * 10))
-        .args(["!", "audio/x-raw,rate=44100,channels=2", "!", "wavenc", "!"])
-        .args(["filesink", &format!("location={}", path.display())])
-        .status()
-        .unwrap();
-    assert!(status.success());
+struct Song(PathBuf);
+
+impl Song {
+    /// A steady square wave, so every sample that reaches an output is loud.
+    fn new(name: &str) -> Self {
+        let path = std::env::temp_dir().join(format!("{name}-{}.wav", std::process::id()));
+        let status = Command::new("gst-launch-1.0")
+            .args(["-q", "audiotestsrc", "wave=square", "samplesperbuffer=4800"])
+            .args(["num-buffers=600", "!", "audio/x-raw,rate=48000,channels=2"])
+            .args(["!", "wavenc", "!", "filesink"])
+            .arg(format!("location={}", path.display()))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Self(path)
+    }
+
+    fn media(&self, id: &str) -> Media {
+        Media::from_path(TrackId::new(id), &self.0).unwrap()
+    }
+}
+
+impl Drop for Song {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Counts the loud samples that an output plays.
+struct Listener {
+    child: Child,
+    loud: Arc<AtomicU64>,
+}
+
+impl Listener {
+    fn on(output: &str) -> Self {
+        let mut child = Command::new("parec")
+            .arg(format!("--device={output}.monitor"))
+            .args(["--raw", "--format=float32le", "--rate=48000"])
+            .args(["--channels=1", "--latency-msec=10"])
+            // Otherwise the server moves the recorder to the returned device as well.
+            .arg("--property=node.dont-move=true")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut sound = child.stdout.take().unwrap();
+        let loud = Arc::new(AtomicU64::new(0));
+        let shared = loud.clone();
+        std::thread::spawn(move || {
+            let mut sample = [0u8; 4];
+            let mut sound = std::io::BufReader::with_capacity(960, &mut sound);
+            while sound.read_exact(&mut sample).is_ok() {
+                if f32::from_le_bytes(sample).abs() > 0.01 {
+                    shared.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        });
+        Self { child, loud }
+    }
+
+    fn loud(&self) -> u64 {
+        self.loud.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 // The failure names the line of the caller, not this one.
@@ -58,20 +117,22 @@ fn wait_until(player: &Player, what: &str, check: impl Fn(&PlayerSnapshot) -> bo
     }
 }
 
-#[test]
-#[ignore = "needs scripts/test-output-loss.sh"]
-fn lost_outputs_pause_and_never_skip_a_track() {
+fn only_on_a_private_server() {
     assert_eq!(
         std::env::var("PRIVATE_AUDIO").as_deref(),
         Ok("inner"),
         "refusing to touch the real sound server"
     );
-    let file = std::env::temp_dir().join(format!("silence-{}.wav", std::process::id()));
-    silence(&file, 60);
-    let media = |id: &str| Media::from_path(TrackId::new(id), &file).unwrap();
+}
+
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn lost_outputs_pause_and_never_skip_a_track() {
+    only_on_a_private_server();
+    let song = Song::new("loss");
     let (sender, events) = channel();
     let player = Player::new(Output::System, sender).unwrap();
-    player.play(media("a"), Some(media("b"))).unwrap();
+    player.play(song.media("a"), Some(song.media("b"))).unwrap();
     assert!(matches!(next_event(&events), EventKind::Started { .. }));
     wait_until(&player, "plays on USB", |s| {
         s.output.as_deref() == Some("USB") && s.position.get() > 300_000_000
@@ -122,6 +183,75 @@ fn lost_outputs_pause_and_never_skip_a_track() {
         events.try_recv().is_err(),
         "the same track was announced twice"
     );
-    drop(player);
-    std::fs::remove_file(&file).unwrap();
+}
+
+/// Plays on USB, unplugs it, and has the stream wait on the speakers.
+fn wait_on_speakers(player: &Player, events: &Receiver<Event>, song: &Song) {
+    player.play(song.media("a"), None).unwrap();
+    assert!(matches!(next_event(events), EventKind::Started { .. }));
+    wait_until(player, "plays on USB", |s| {
+        s.output.as_deref() == Some("USB") && s.position.get() > 300_000_000
+    });
+    unplug();
+    assert!(matches!(next_event(events), EventKind::OutputLost { .. }));
+    std::thread::sleep(Duration::from_millis(700));
+}
+
+/// Tells the server to keep the open stream on the speakers, whatever the default is.
+fn pin_to_speakers() {
+    shell(
+        "id=$(pactl list sink-inputs | sed -n 's/.*object.id = \"\\(.*\\)\"/\\1/p' | head -1)
+         test -n \"$id\" && pw-metadata \"$id\" target.object speakers >/dev/null",
+    );
+}
+
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn returning_headphones_are_never_heard_on_the_speakers() {
+    only_on_a_private_server();
+    let song = Song::new("return");
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    let speakers = Listener::on("speakers");
+    for round in 1..=3 {
+        wait_on_speakers(&player, &events, &song);
+        let (before, held) = (speakers.loud(), player.snapshot().position);
+        plug_in();
+        assert_eq!(next_event(&events), EventKind::OutputReturned);
+        wait_until(&player, "goes on", |s| s.position > held);
+        let usb = Listener::on("usb");
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(speakers.loud(), before, "heard in round {round}");
+        assert!(usb.loud() > 0, "nothing on USB in round {round}");
+    }
+}
+
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn a_stream_that_is_kept_on_the_speakers_stays_silent() {
+    only_on_a_private_server();
+    let song = Song::new("pinned");
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    let speakers = Listener::on("speakers");
+    wait_on_speakers(&player, &events, &song);
+    pin_to_speakers();
+    let (before, held) = (speakers.loud(), player.snapshot().position);
+    let begin = Instant::now();
+    plug_in();
+    let event = next_event(&events);
+    println!("{event:?} after {:?}", begin.elapsed());
+    assert!(begin.elapsed() > Duration::from_secs(2), "was not pinned");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(speakers.loud(), before);
+    if event == EventKind::OutputReturned {
+        wait_until(&player, "goes on", |s| s.position > held);
+        return;
+    }
+    // The server also puts a new stream on the speakers. Only the user starts it there.
+    assert!(matches!(event, EventKind::OutputElsewhere { .. }));
+    assert_eq!(player.snapshot().state, PlaybackState::Paused);
+    assert_eq!(player.snapshot().position, held);
+    player.resume().unwrap();
+    wait_until(&player, "plays on request", |s| s.position > held);
 }

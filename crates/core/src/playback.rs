@@ -183,6 +183,11 @@ impl Transport {
         self.sink_present = false;
     }
 
+    /// Whether playback goes on by itself once the sink is back.
+    pub fn resumes_with_sink(&self) -> bool {
+        !self.sink_present && self.resume == Some(PlaybackState::Playing)
+    }
+
     pub fn sink_returned(&mut self) {
         self.sink_present = true;
         if self.resume.take() == Some(PlaybackState::Playing) {

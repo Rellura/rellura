@@ -195,6 +195,12 @@ impl<D: Deck> Controller<D> {
                 self.problem = None;
                 true
             }
+            EventKind::OutputElsewhere { output } => {
+                self.problem = Some(format!(
+                    "Pausiert: Das System spielt auf „{output}“. Leertaste spielt dort weiter."
+                ));
+                true
+            }
             // A follower can be named just after a very short track ran out.
             EventKind::Finished => self.play_follower(),
         }
@@ -445,6 +451,13 @@ mod tests {
         assert_eq!(c.problem(), Some("Tonausgabe getrennt: USB"));
         c.on_event(event(1, EventKind::OutputReturned));
         assert_eq!(c.problem(), None);
+        let elsewhere = EventKind::OutputElsewhere {
+            output: "Lautsprecher".into(),
+        };
+        c.on_event(event(1, elsewhere));
+        assert!(c
+            .problem()
+            .is_some_and(|text| text.contains("Lautsprecher")));
         assert_eq!(log(&c), ["play a then b"]);
     }
 

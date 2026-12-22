@@ -1,7 +1,19 @@
 #!/bin/sh
-# Unplugs outputs while music plays, on a private sound server.
+# Unplugs outputs while music plays. Every test gets its own private sound
+# server, so they can run at the same time.
 set -eu
 cd "$(dirname "$0")/.."
 cargo test --locked -p player-engine-gst --test output_loss --no-run
-exec sh scripts/with-private-audio.sh \
-  cargo test --offline --locked -p player-engine-gst --test output_loss -- --ignored
+pids=""
+for test in lost_outputs_pause_and_never_skip_a_track \
+  returning_headphones_are_never_heard_on_the_speakers \
+  a_stream_that_is_kept_on_the_speakers_stays_silent; do
+  sh scripts/with-private-audio.sh cargo test --offline --locked -p player-engine-gst \
+    --test output_loss -- --ignored --exact --nocapture "$test" &
+  pids="$pids $!"
+done
+failed=0
+for pid in $pids; do
+  wait "$pid" || failed=1
+done
+exit "$failed"

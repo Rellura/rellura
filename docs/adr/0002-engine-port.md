@@ -49,7 +49,10 @@ including a change from 44.1 to 96 kHz.
 When a device disappears, the sound server moves the stream to the next one. The
 player pauses instead, so pulled headphones do not continue on the speakers.
 
-- The device is back and is the default again: playback resumes.
+- The device is back and is the default again: playback resumes once the sink
+  reports that the stream is on it. The server moves the stream a little later than
+  the default, and playing in between is heard on the speakers. After two seconds
+  the stream is opened again; if that does not help, playback stays paused.
 - The user presses play before that: playback uses the current default.
 - The sound server itself fails: the track stays loaded and is opened again on
   the next play. No track is skipped, because none is to blame.
