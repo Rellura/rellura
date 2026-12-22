@@ -1,0 +1,257 @@
+import { LineEdit, ListView, Button } from "std-widgets.slint";
+
+export struct Track {
+    artist: string,
+    album: string,
+    title: string,
+}
+
+export component MainWindow inherits Window {
+    preferred-width: 1120px;
+    preferred-height: 740px;
+    title: "Player";
+
+    in-out property <bool> dark: true;
+    in-out property <[Track]> tracks;
+    in-out property <int> selected: 0;
+    in-out property <string> now-title: "Nichts spielt";
+    in-out property <string> now-artist;
+    in-out property <string> now-album;
+    in-out property <string> device: "System";
+    in-out property <string> status: "";
+    in-out property <bool> playing: false;
+    in-out property <int> total: 0;
+    in-out property <string> empty-label: "Keine Stücke";
+
+    callback filter-edited(string);
+    callback play-pause();
+    callback play-index(int);
+    callback next-track();
+    callback previous-track();
+
+    property <length> row-height: 48px;
+    property <color> canvas: root.dark ? #121417 : #f7f4ee;
+    property <color> ink: root.dark ? #f4f1ea : #1c1a17;
+    property <color> quiet: root.dark ? #8b8680 : #6e6a64;
+    property <color> accent: root.dark ? #d7a15a : #8a5a12;
+
+    public function focus-list() {
+        list-keys.focus();
+    }
+
+    public function reveal-selected() {
+        if (root.tracks.length == 0) {
+            return;
+        }
+        let y = root.selected * root.row-height;
+        if (y < collection.content-y) {
+            collection.content-y = y;
+        } else if (y + root.row-height > collection.content-y + collection.visible-height) {
+            collection.content-y = y + root.row-height - collection.visible-height;
+        }
+    }
+
+    function nudge(delta: int) {
+        if (root.tracks.length == 0) {
+            return;
+        }
+        let last = root.tracks.length - 1;
+        let next = root.selected + delta;
+        root.selected = next < 0 ? 0 : (next > last ? last : next);
+        root.reveal-selected();
+    }
+
+    background: root.canvas;
+
+    HorizontalLayout {
+        padding: 28px;
+        spacing: 28px;
+
+        VerticalLayout {
+            horizontal-stretch: 3;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 12px;
+                search := LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: "Suchen";
+                    edited(text) => {
+                        root.selected = 0;
+                        root.filter-edited(text);
+                    }
+                }
+                Button {
+                    text: root.dark ? "Hell" : "Dunkel";
+                    clicked => {
+                        root.dark = !root.dark;
+                    }
+                }
+            }
+
+            Text {
+                text: root.tracks.length + " / " + root.total;
+                color: root.quiet;
+                font-size: 13px;
+            }
+
+            list-keys := FocusScope {
+                vertical-stretch: 1;
+
+                key-pressed(event) => {
+                    if (search.has-focus && event.text == Key.Escape) {
+                        root.focus-list();
+                        accept
+                    } else if (search.has-focus) {
+                        reject
+                    } else if (event.text == Key.UpArrow) {
+                        root.nudge(-1);
+                        accept
+                    } else if (event.text == Key.DownArrow) {
+                        root.nudge(1);
+                        accept
+                    } else if (event.text == Key.Return) {
+                        root.play-index(root.selected);
+                        accept
+                    } else if (event.text == " ") {
+                        root.play-pause();
+                        accept
+                    } else if (event.text == "n") {
+                        root.next-track();
+                        accept
+                    } else if (event.text == "p") {
+                        root.previous-track();
+                        accept
+                    } else if (event.text == "/") {
+                        search.focus();
+                        accept
+                    } else {
+                        reject
+                    }
+                }
+
+                VerticalLayout {
+                    if root.tracks.length == 0: Text {
+                        text: root.empty-label;
+                        color: root.quiet;
+                        font-size: 18px;
+                    }
+
+                    collection := ListView {
+                        vertical-stretch: 1;
+
+                        for track[index] in root.tracks: TouchArea {
+                            height: root.row-height;
+                            clicked => {
+                                root.selected = index;
+                                root.play-index(index);
+                                list-keys.focus();
+                            }
+
+                            Rectangle {
+                                background: index == root.selected ? (root.dark ? #2a241c : #efe4d2) : (Math.mod(index, 2) == 0 ? root.canvas : (root.dark ? #181b1f : #fbf9f5));
+                                width: 100%;
+                                height: 100%;
+
+                                VerticalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    alignment: center;
+                                    Text {
+                                        text: track.title == "" ? "Ohne Titel" : track.title;
+                                        color: root.ink;
+                                        font-size: 15px;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: track.artist + (track.album == "" ? "" : "  ·  " + track.album);
+                                        color: root.quiet;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 2;
+            spacing: 14px;
+            alignment: start;
+
+            Rectangle {
+                width: 100%;
+                height: 280px;
+                background: root.dark ? #241f1a : #efe6d8;
+                border-radius: 8px;
+            }
+
+            Text {
+                text: root.now-title;
+                color: root.ink;
+                font-size: 28px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.now-artist;
+                color: root.ink;
+                font-size: 16px;
+                overflow: elide;
+            }
+            Text {
+                text: root.now-album;
+                color: root.quiet;
+                font-size: 14px;
+                overflow: elide;
+            }
+            Text {
+                text: root.device;
+                color: root.quiet;
+                font-size: 13px;
+            }
+            Text {
+                text: root.playing ? "läuft" : "gestoppt";
+                color: root.accent;
+                font-size: 13px;
+            }
+            Text {
+                text: root.status;
+                color: root.quiet;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Vorheriger";
+                    clicked => {
+                        root.previous-track();
+                    }
+                }
+                Button {
+                    text: root.playing ? "Pause" : "Play";
+                    clicked => {
+                        root.play-pause();
+                    }
+                }
+                Button {
+                    text: "Nächster";
+                    clicked => {
+                        root.next-track();
+                    }
+                }
+            }
+
+            Text {
+                text: "/ suchen    ↑↓ wählen    Enter spielt    Leertaste Pause    n / p";
+                color: root.quiet;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

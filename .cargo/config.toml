@@ -1,0 +1,4 @@
+[env]
+# libfontconfig.so.1 is installed. The unversioned .so and fontconfig.pc are not.
+# .pkg/lib provides both so Slint can link without a devel package.
+PKG_CONFIG_PATH = { value = ".pkg/lib/pkgconfig", relative = true }

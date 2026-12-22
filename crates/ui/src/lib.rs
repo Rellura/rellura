@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Session shell.
+//!
+//! The window reads snapshots. Cover work updates a generation counter and
+//! does not touch playback. One toolkit renders the window; a second toolkit is
+//! not linked.
+//!
+//! `forbid(unsafe_code)` stays on the modules we write. Slint's generated
+//! window code allows unsafe inside its own macros, so the crate lint cannot
+//! forbid it.
+
+mod catalog;
+mod gui;
+mod session;
+mod theme;
+
+pub use gui::run_gui;
+pub use session::{Key, Phase, Row, Session};
+pub use theme::{label, motion, palette, Lang, Motion, Palette, Scheme};

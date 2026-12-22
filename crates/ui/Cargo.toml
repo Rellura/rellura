@@ -1,0 +1,24 @@
+[package]
+name = "player-ui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Appearance tokens and the session shell"
+
+[[bin]]
+name = "player"
+path = "src/main.rs"
+
+[dependencies]
+player-core = { path = "../core" }
+player-engine-gst = { path = "../engine-gst" }
+player-library = { path = "../library" }
+slint = "1.14"
+
+[build-dependencies]
+slint-build = "1.14"
+
+[lints.rust]
+unsafe_code = "allow"

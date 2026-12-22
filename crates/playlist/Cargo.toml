@@ -1,0 +1,13 @@
+[package]
+name = "player-playlist"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Queue and the thin M3U gate: EXTINF, relative paths, comments"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
