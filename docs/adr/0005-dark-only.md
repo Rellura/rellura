@@ -11,5 +11,11 @@ contrast of at least 4.5:1 on every surface, including the light a cover throws
 on the window. A test in `crates/ui/src/art.rs` reads the values from
 `crates/ui/ui/theme.slint` and fails below that.
 
+The contrast can follow the light in the room (`crates/ui/src/room.rs`). The
+designed look is the default. It is used in ordinary light, without a sensor,
+after a sensor error, and when the option is off. The test covers every level.
+The sensor rests while the window is hidden, and the screen brightness is never
+changed.
+
 Every colour is in that one file, so a light theme stays possible. A user who
 cannot read the dark one would be the reason to add it.

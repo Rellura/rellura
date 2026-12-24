@@ -6,14 +6,18 @@ import "fonts/InterDisplay-SemiBold.ttf";
 // Every colour and size of the window. Text keeps a contrast of at least 4.5:1
 // on `raised`, the lightest surface it stands on.
 export global Theme {
-    out property <color> canvas: #0c0d10;
-    out property <color> surface: #15171b;
-    out property <color> raised: #1f2227;
-    out property <color> line: #ffffff14;
+    // The light in the room, from -1 (dark) to 1 (bright). At 0 the window looks
+    // exactly as designed.
+    in property <float> room: 0;
 
-    out property <color> ink: #f4f2ee;
-    out property <color> soft: #b3b0ab;
-    out property <color> faint: #918f8b;
+    out property <color> canvas: root.lit(#0c0d10, #08090b, #101216);
+    out property <color> surface: root.lit(#15171b, #101215, #1d2026);
+    out property <color> raised: root.lit(#1f2227, #191b1f, #2c3038);
+    out property <color> line: root.lit(#ffffff14, #ffffff10, #ffffff2e);
+
+    out property <color> ink: root.lit(#f4f2ee, #dcd9d3, #ffffff);
+    out property <color> soft: root.lit(#b3b0ab, #a5a29d, #d6d3ce);
+    out property <color> faint: root.lit(#918f8b, #918f8b, #b9b6b1);
     out property <color> accent: #ecb468;
     out property <color> on-accent: #17120a;
 
@@ -21,4 +25,15 @@ export global Theme {
     out property <string> title-font: "Inter Display";
     out property <duration> quick: 140ms;
     out property <duration> calm: 320ms;
+
+    // The designed colour, moved towards the one for a dark or a bright room.
+    pure function lit(designed: color, dark: color, bright: color) -> color {
+        if (root.room > 0) {
+            return bright.mix(designed, root.room);
+        }
+        if (root.room < 0) {
+            return dark.mix(designed, -root.room);
+        }
+        designed
+    }
 }

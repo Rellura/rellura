@@ -144,32 +144,51 @@ mod tests {
         [16, 8, 0].map(|shift| ((value >> shift) & 0xff) as f32 / 255.0)
     }
 
-    /// The values of `ui/theme.slint`, read from the file so they cannot drift.
-    fn theme(name: &str) -> Rgb {
+    /// The values of `ui/theme.slint`, read from the file so they cannot drift:
+    /// designed, for a dark room, and for a bright one.
+    fn theme(name: &str) -> [Rgb; 3] {
         let line = include_str!("../ui/theme.slint")
             .lines()
             .find(|line| line.contains(&format!("<color> {name}:")))
             .unwrap();
-        let digits = line.split('#').nth(1).unwrap().trim_end_matches(';');
-        hex(u32::from_str_radix(digits, 16).unwrap())
+        let values: Vec<Rgb> = line
+            .split('#')
+            .skip(1)
+            .map(|text| hex(u32::from_str_radix(&text[..6], 16).unwrap()))
+            .collect();
+        // One value holds for every room.
+        [0, 1, 2].map(|index| *values.get(index).unwrap_or(&values[0]))
+    }
+
+    /// The same mix as `Theme.lit`.
+    fn lit(name: &str, room: f32) -> Rgb {
+        let [designed, dark, bright] = theme(name);
+        let other = if room > 0.0 { bright } else { dark };
+        [0, 1, 2].map(|i| designed[i] + (other[i] - designed[i]) * room.abs())
     }
 
     #[test]
-    fn text_is_readable_on_every_surface_and_cover_light() {
-        let mut backgrounds = vec![theme("canvas"), theme("surface"), theme("raised")];
-        for color in [
+    fn text_is_readable_in_every_room_on_every_surface_and_cover_light() {
+        let lights: Vec<Rgb> = [
             0xffffff, 0x000000, 0xff0000, 0xffee00, 0x00ff00, 0x0000ff, 0x808080,
-        ] {
-            let [r, g, b] = hex(color).map(|value| (value * 255.0) as u8);
-            backgrounds.push(tint(&[[r, g, b, 255]; 16]));
-        }
-        for background in backgrounds {
-            for text in ["ink", "soft", "faint", "accent"] {
-                let ratio = contrast(theme(text), background);
-                assert!(ratio >= 4.5, "{text} on {background:?}: {ratio}");
+        ]
+        .iter()
+        .map(|color| {
+            let [r, g, b] = hex(*color).map(|value| (value * 255.0) as u8);
+            tint(&[[r, g, b, 255]; 16])
+        })
+        .collect();
+        for step in -10..=10 {
+            let room = step as f32 / 10.0;
+            let surfaces = ["canvas", "surface", "raised"].map(|name| lit(name, room));
+            for background in surfaces.iter().chain(&lights) {
+                for text in ["ink", "soft", "faint", "accent"] {
+                    let ratio = contrast(lit(text, room), *background);
+                    assert!(ratio >= 4.5, "{text} at {room} on {background:?}: {ratio}");
+                }
             }
         }
-        assert!(contrast(theme("on-accent"), theme("accent")) >= 4.5);
+        assert!(contrast(theme("on-accent")[0], theme("accent")[0]) >= 4.5);
     }
 
     #[test]

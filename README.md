@@ -61,6 +61,15 @@ The window is always dark, see `docs/adr/0005-dark-only.md`. Covers come from th
 tags or from `cover`, `folder`, `front`, or `album` (`.jpg`, `.png`) next to the
 file. Titles like `01|Artist - Title` are split for the screen only.
 
+With a light sensor (`iio-sensor-proxy`), text and surfaces get clearer in a
+bright room and softer in a dark one. `,` opens the settings to turn this off.
+The choice is kept in `$XDG_CONFIG_HOME/strawberry-rs/settings.json`, by default
+below `~/.config`.
+
+Playback pauses when the music leaves USB or Bluetooth headphones, also when you
+switch the output in the system settings. Space continues on the new output. If
+an output misbehaves, `GST_DEBUG=player-outputs:5` shows every device change.
+
 The list only builds the visible rows. Enter plays the selected track
 and queues the rows below it. Searching afterwards does not change the queue.
 Space pauses, `n` and `p` change the track, left and right seek ten seconds,

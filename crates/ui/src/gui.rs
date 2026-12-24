@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Slint window. One toolkit. The list is a `ListView`, so only visible rows are built.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -20,6 +20,8 @@ use crate::catalog::ListedTrack;
 use crate::controller::Controller;
 use crate::covers::{CoverLoader, LoadedCover};
 use crate::location::{locate_collection, open_collection};
+use crate::room::{Follow, RoomLight, RoomWatch};
+use crate::settings::Settings;
 
 slint::include_modules!();
 
@@ -76,6 +78,8 @@ struct App {
     now: Option<String>,
     /// Counts the tracks shown, so a late cover is recognised.
     cover_request: u64,
+    settings: Settings,
+    room: RoomWatch,
 }
 
 impl App {
@@ -411,6 +415,9 @@ pub fn run_gui() -> ExitCode {
     };
     let events = forward_events(&ui, events);
     let (covers, cover_inbox) = cover_loader(&ui);
+    let settings = Settings::load();
+    ui.set_follow_room(settings.follows_room());
+    let room = room_watch(&ui, settings.follows_room());
     let app = Rc::new(RefCell::new(App {
         library,
         catalog: Rc::default(),
@@ -423,6 +430,8 @@ pub fn run_gui() -> ExitCode {
         covers,
         now: None,
         cover_request: 0,
+        settings,
+        room,
     }));
     if let Err(error) = app.borrow_mut().reload(&ui) {
         eprintln!("Sammlung konnte nicht gelesen werden: {error}");
@@ -444,6 +453,7 @@ pub fn run_gui() -> ExitCode {
     ui.invoke_playback_event();
 
     ui.invoke_focus_list();
+    let _visible_check = rest_sensor_while_hidden(&ui, &app);
     let result = ui.run();
     // The callbacks keep `app` alive, so the scan is stopped here by hand.
     app.borrow_mut().scan = None;
@@ -452,6 +462,61 @@ pub fn run_gui() -> ExitCode {
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
+}
+
+fn room_watch(ui: &MainWindow, follow: bool) -> RoomWatch {
+    let ui = ui.as_weak();
+    let follow = if follow { Follow::On } else { Follow::Off };
+    RoomWatch::new(follow, move |news| {
+        // Fails only when the window is gone.
+        let _ = ui.upgrade_in_event_loop(move |ui| match news {
+            RoomLight::Sensor(found) => ui.set_has_light_sensor(found),
+            RoomLight::Level(level) => ui.global::<Theme>().set_room(level),
+        });
+    })
+}
+
+/// How often a window that follows the room is checked for being visible.
+const VISIBLE_CHECK: Duration = Duration::from_secs(2);
+
+/// Lets the light sensor rest while the window is hidden.
+///
+/// Why: winit does not report hidden windows on Wayland. But the desktop asks a
+/// hidden window for no frames, so a redraw that never happens tells the same.
+/// The timer stops when the returned value is dropped.
+fn rest_sensor_while_hidden(ui: &MainWindow, app: &Rc<RefCell<App>>) -> Option<Timer> {
+    let drawn = Rc::new(Cell::new(true));
+    ui.window()
+        .set_rendering_notifier({
+            let drawn = drawn.clone();
+            move |state, _| {
+                if matches!(state, slint::RenderingState::AfterRendering) {
+                    drawn.set(true);
+                }
+            }
+        })
+        // A renderer without this: the window counts as visible.
+        .ok()?;
+    let timer = Timer::default();
+    let (ui, app) = (ui.as_weak(), app.clone());
+    let mut was_visible = true;
+    timer.start(TimerMode::Repeated, VISIBLE_CHECK, move || {
+        let Some(ui) = ui.upgrade() else { return };
+        if !(ui.get_follow_room() && ui.get_has_light_sensor()) {
+            // Switching the option on counts as visible: someone clicked it.
+            was_visible = true;
+            drawn.set(true);
+            return;
+        }
+        let visible = drawn.replace(false);
+        if visible != was_visible {
+            was_visible = visible;
+            let follow = if visible { Follow::On } else { Follow::Paused };
+            app.borrow().room.follow(follow);
+        }
+        ui.window().request_redraw();
+    });
+    Some(timer)
 }
 
 type CoverResult = (u64, Option<LoadedCover>);
@@ -529,6 +594,23 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
         move || {
             if let Some(ui) = ui.upgrade() {
                 app.borrow_mut().rescan(&ui);
+            }
+        }
+    });
+    ui.on_follow_room_toggled({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            if !ui.get_has_light_sensor() {
+                return;
+            }
+            let follow = !ui.get_follow_room();
+            let mut app = app.borrow_mut();
+            ui.set_follow_room(follow);
+            app.room
+                .follow(if follow { Follow::On } else { Follow::Off });
+            if let Err(error) = app.settings.set_follows_room(follow) {
+                ui.set_library_status(format!("Einstellung nicht gespeichert: {error}").into());
             }
         }
     });

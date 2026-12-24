@@ -65,6 +65,77 @@ export component IconButton {
     }
 }
 
+// An option that is on or off.
+export component Switch {
+    in property <string> label;
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    callback toggled();
+
+    height: 32px;
+    accessible-role: switch;
+    accessible-label: root.label;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        root.toggled();
+    }
+
+    focus := FocusScope {
+        focus-on-click: false;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Text {
+        x: 0;
+        width: parent.width - 60px;
+        height: 100%;
+        text: root.label;
+        color: root.enabled ? Theme.ink : Theme.faint;
+        font-size: 14px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        x: parent.width - self.width;
+        width: 44px;
+        height: 24px;
+        border-radius: 12px;
+        background: root.checked && root.enabled ? Theme.accent : #ffffff24;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: Theme.ink;
+        animate background {
+            duration: Theme.quick;
+        }
+        Rectangle {
+            x: root.checked ? 23px : 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 9px;
+            background: root.checked && root.enabled ? Theme.on-accent : Theme.soft;
+            animate x {
+                duration: Theme.quick;
+            }
+        }
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggled();
+        }
+    }
+}
+
 // A thin line that can be dragged. It grows a handle under the pointer.
 export component LineSlider {
     in-out property <float> value;

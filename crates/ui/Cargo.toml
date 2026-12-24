@@ -17,7 +17,9 @@ player-engine-gst = { path = "../engine-gst" }
 player-library = { path = "../library" }
 player-playlist = { path = "../playlist" }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+serde_json = "1"
 slint = "1.14"
+zbus = "5"
 
 [build-dependencies]
 slint-build = "1.14"

@@ -15,7 +15,9 @@ mod controller;
 pub mod covers;
 mod gui;
 mod location;
+pub mod room;
 mod session;
+mod settings;
 mod theme;
 pub mod tidy;
 

@@ -3620,8 +3620,10 @@ dependencies = [
  "player-engine-gst",
  "player-library",
  "player-playlist",
+ "serde_json",
  "slint",
  "slint-build",
+ "zbus",
 ]
 
 [[package]]

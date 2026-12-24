@@ -11,23 +11,31 @@ use player_library::{adopt_collection, Library, LibraryError};
 /// Older versions kept the collection in the folder the player was started from.
 const OLD_PLACE: &str = "collection.db";
 
-/// `$XDG_DATA_HOME/strawberry-rs/collection.db`, by default below `~/.local/share`.
-fn collection_file(data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let data = data_home
+/// A file of the player below an XDG base folder, or below its usual place in `home`.
+fn file_below(
+    base: Option<OsString>,
+    home: Option<OsString>,
+    usual: &str,
+    name: &str,
+) -> Option<PathBuf> {
+    let base = base
         .map(PathBuf::from)
         // The XDG specification says to ignore a relative path.
         .filter(|path| path.is_absolute())
-        .or_else(|| home.map(|home| Path::new(&home).join(".local/share")))?;
-    Some(data.join("strawberry-rs").join("collection.db"))
+        .or_else(|| home.map(|home| Path::new(&home).join(usual)))?;
+    Some(base.join("strawberry-rs").join(name))
+}
+
+pub(crate) fn xdg_file(variable: &str, usual: &str, name: &str) -> Option<PathBuf> {
+    file_below(env::var_os(variable), env::var_os("HOME"), usual, name)
 }
 
 /// Path of the collection. On first use, one from the old place is copied there.
 pub fn locate_collection() -> Result<PathBuf, LibraryError> {
-    let file =
-        collection_file(env::var_os("XDG_DATA_HOME"), env::var_os("HOME")).ok_or_else(|| {
-            let error = std::io::Error::other("neither XDG_DATA_HOME nor HOME is set");
-            LibraryError::Io(PathBuf::from(OLD_PLACE), error)
-        })?;
+    let file = xdg_file("XDG_DATA_HOME", ".local/share", "collection.db").ok_or_else(|| {
+        let error = std::io::Error::other("neither XDG_DATA_HOME nor HOME is set");
+        LibraryError::Io(PathBuf::from(OLD_PLACE), error)
+    })?;
     if adopt_collection(Path::new(OLD_PLACE), &file)? {
         eprintln!("copied ./{OLD_PLACE} to {}", file.display());
     }
@@ -45,7 +53,12 @@ mod tests {
     #[test]
     fn xdg_wins_and_a_relative_one_is_ignored() {
         let at = |xdg: Option<&str>, home: Option<&str>| {
-            collection_file(xdg.map(Into::into), home.map(Into::into))
+            file_below(
+                xdg.map(Into::into),
+                home.map(Into::into),
+                ".local/share",
+                "collection.db",
+            )
         };
         let expected = |path: &str| Some(PathBuf::from(path));
         assert_eq!(
