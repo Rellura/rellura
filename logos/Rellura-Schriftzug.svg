@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="943" height="110" viewBox="-3 -4 943 110" fill="#D8956A" fill-rule="evenodd" role="img" aria-labelledby="title">
+  <title id="title">RELLURA · Schriftzug</title>
+  <g>
+    <path id="letter-1-R" transform="translate(0 0)" d="M0 1 Q10 0 44 0 C75 0 90 11 90 30 Q90 52 65 58 C83 80 91 93 104 98 Q103 101 93 101 Q80 101 72 92 L49 64 Q46 61 38 61 H25 V97 Q25 100 21 100 H9 Q5 100 5 96 V18 Q5 7 0 1Z M25 13 V49 H43 C61 49 70 42 70 31 C70 19 60 13 43 13Z"/>
+    <path id="letter-2-E" transform="translate(149 0)" d="M0 1 Q12 0 83 0 Q85 14 71 14 H25 V41 H75 Q75 54 63 54 H25 V85 Q63 86 86 84 Q85 100 69 100 H10 Q5 100 5 94 V18 Q5 6 0 1Z"/>
+    <path id="letter-3-L" transform="translate(282 0)" d="M0 1 Q25 -4 25 8 V85 Q61 86 86 84 Q85 100 69 100 H10 Q5 100 5 94 V18 Q5 6 0 1Z"/>
+    <path id="letter-4-L" transform="translate(408 0)" d="M0 1 Q25 -4 25 8 V85 Q61 86 86 84 Q85 100 69 100 H10 Q5 100 5 94 V18 Q5 6 0 1Z"/>
+    <path id="letter-5-U" transform="translate(536 0)" d="M0 1 Q25 -4 25 8 V56 Q25 87 54 87 Q82 87 82 56 V18 Q82 6 77 1 Q101 -4 101 8 V56 Q101 102 53 102 Q5 102 5 57 V18 Q5 6 0 1Z"/>
+    <path id="letter-6-R" transform="translate(690 0)" d="M0 1 Q10 0 44 0 C75 0 90 11 90 30 Q90 52 65 58 C83 80 91 93 104 98 Q103 101 93 101 Q80 101 72 92 L49 64 Q46 61 38 61 H25 V97 Q25 100 21 100 H9 Q5 100 5 96 V18 Q5 7 0 1Z M25 13 V49 H43 C61 49 70 42 70 31 C70 19 60 13 43 13Z"/>
+    <path id="letter-7-A" transform="translate(823 0)" d="M0 99 L43 7 Q48 -1 58 -1 Q66 -1 69 5 L114 99 Q93 104 89 94 L80 72 H32 L23 94 Q19 104 0 99Z M38 59 H74 L56 18Z"/>
+  </g>
+</svg>

@@ -13,7 +13,6 @@ GitHub repository and CI. Once issues exist there, they replace this file.
 
 ## Before the first push, for the maintainer
 
-- Final logo: replaces `packaging/io.github.rellura.Rellura.svg`, a placeholder.
 - Search the name in TMview and DPMAregister, classes 9, 41, and 42.
 - Reserve the GitHub name.
 - Replace the private e-mail address in the history with the noreply address.

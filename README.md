@@ -1,3 +1,5 @@
+<p align="center"><img src="logos/Rellura-Logo.svg" alt="Rellura" width="420"></p>
+
 # Rellura
 
 A quiet, dark music player for the files on your disk. For Linux.

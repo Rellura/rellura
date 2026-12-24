@@ -1,14 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <defs>
-    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2c3038"/>
-      <stop offset="1" stop-color="#0c0d10"/>
-    </linearGradient>
-  </defs>
-  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#ground)"/>
-  <g fill="none" stroke="#ecb468" stroke-linecap="round" stroke-width="9">
-    <path d="M42 88V58a22 22 0 0 1 22-22"/>
-    <path d="M62 88V66a14 14 0 0 1 14-14" opacity=".7"/>
-    <path d="M82 88V76a8 8 0 0 1 8-8" opacity=".4"/>
-  </g>
+  <title>Rellura</title>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#0c0d10"/>
+  <!-- logos/Rellura-Monogramm.svg, unchanged -->
+  <svg x="19" y="23.6" width="90" height="80.8" viewBox="-4 -100 668 600" fill="#D8956A" fill-rule="evenodd">
+  <path id="ra-monogram" d="M15 52 C75 13 89 -37 121 -95 C154 -38 179 -5 221 1 C318 7 342 34 405 101 C455 156 500 190 533 190 L533 101 C533 31 531 12 507 3 Q504 0 509 0 L614 0 Q619 0 615 3 C589 13 588 42 588 105 L588 200 C588 319 585 352 645 348 C585 387 571 437 539 495 C506 438 481 405 439 399 C342 393 318 366 255 299 C205 244 160 210 127 210 L127 299 C127 369 129 388 153 397 Q156 400 151 400 L46 400 Q41 400 45 397 C71 387 72 358 72 295 L72 200 C72 81 75 48 15 52Z
+      M127 190 C127 108 135 45 150 -15 C190 42 225 23 266 50 C286 63 297 80 297 99 C297 193 174 167 127 190Z
+      M533 210 C533 292 525 355 510 415 C470 358 435 377 394 350 C374 337 363 320 363 301 C363 207 486 233 533 210Z
+      M199 204 C269 196 344 191 359 110 C390 146 423 176 461 196C391 204 316 209 301 290C270 254 237 224 199 204Z"/>
+  </svg>
 </svg>
