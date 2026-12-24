@@ -36,6 +36,14 @@ event from a replaced track is ignored.
 - The follower is handed over on `about-to-finish`. The track counts as changed
   on `STREAM_START`, not before.
 - A follower changed after the handover starts with a gap.
+- The same happens after a track of less than about two seconds, because its
+  follower is only named when it starts.
+- `uridecodebin3` deadlocks when it is stopped while it switches sources. So a
+  stop first waits for a running handover, at most 500 ms.
+- After a seek the same track can report `STREAM_START` again. The group ID tells
+  it apart from the follower.
+- A seek that comes while the one before is still under way waits, and the latest
+  one wins. A seek that meets the handover opens the track again.
 - A corrupt follower lets the current track finish, but `playbin3` then posts no
   end of stream. Playback without progress for 700 ms counts as the end.
 - A follower that cannot be opened drops the pipeline to `READY`. The current

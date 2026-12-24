@@ -71,6 +71,14 @@ fn capture(path: &Path) -> Output {
     ))
 }
 
+/// Writes samples in real time, so a follower can reliably be named in time.
+fn clocked_capture(path: &Path) -> Output {
+    Output::Description(format!(
+        "filesink sync=true buffer-mode=unbuffered location={}",
+        path.display()
+    ))
+}
+
 /// Discards samples in real time, like a sound card.
 fn clocked() -> Output {
     Output::Description("fakesink sync=true".to_owned())
@@ -107,31 +115,26 @@ fn millis(value: i64) -> Nanoseconds {
 fn same_rate_tracks_join_without_losing_or_adding_a_sample() {
     let dir = Dir::new("join");
     let (a, b, c) = (dir.path("a.wav"), dir.path("b.wav"), dir.path("c.wav"));
-    let parts = [ramp(1, 44_100), ramp(9_000, 30_011), ramp(-20_000, 44_100)];
+    // Why 130,011: GStreamer reads ahead. A track under about two seconds is read
+    // completely before it is heard, so its follower always comes too late.
+    let parts = [ramp(1, 44_100), ramp(9_000, 130_011), ramp(-20_000, 44_100)];
     write_wav(&a, 44_100, &parts[0]);
     write_wav(&b, 44_100, &parts[1]);
     write_wav(&c, 44_100, &parts[2]);
     let out = dir.path("out.raw");
     let (sender, events) = channel();
-    let player = Player::new(capture(&out), sender).unwrap();
+    let player = Player::new(clocked_capture(&out), sender).unwrap();
 
     let generation = player.play(media(&a), Some(media(&b))).unwrap();
     assert_eq!(next_event(&events), started("a.wav", false));
     assert_eq!(next_event(&events), started("b.wav", true));
     player.set_next(generation, Some(media(&c))).unwrap();
-    // `c` is named after `b` may already have run out: both outcomes keep every sample.
-    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    assert_eq!(next_event(&events), started("c.wav", true));
     assert_eq!(next_event(&events), EventKind::Finished);
     drop(player);
 
     let written = fs::read(&out).unwrap();
-    let joined = [&parts[0][..], &parts[1][..]].concat();
-    if written.len() == parts.concat().len() {
-        assert!(written == parts.concat(), "samples differ");
-    } else {
-        // A late `c` reopened the file, so only `c` is in it.
-        assert!(written == parts[2] || written == joined, "samples differ");
-    }
+    assert!(written == parts.concat(), "samples differ");
 }
 
 #[test]
@@ -233,8 +236,34 @@ fn seek_moves_forward_and_back_even_after_the_next_track_was_handed_over() {
         position > millis(1_050) && position < millis(1_500)
     });
     player.seek(millis(2_800)).unwrap();
-    assert_eq!(next_event(&events), started("b.wav", true));
+    // So close to the end the seek can meet the handover. Then there is a gap,
+    // but the next track is never lost.
+    assert!(matches!(next_event(&events), EventKind::Started { id, .. } if id.as_str() == "b.wav"));
     assert_eq!(next_event(&events), EventKind::Finished);
+}
+
+/// Dragging the seek bar: near the end, and back while the next track is just
+/// being handed over. The pause between the two sweeps over that moment.
+#[test]
+fn seeking_back_during_the_handover_never_ends_the_track() {
+    let dir = Dir::new("drag");
+    let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));
+    write_wav(&a, 44_100, &ramp(1, 44_100 * 3));
+    write_wav(&b, 44_100, &ramp(1, 44_100));
+    let (sender, events) = channel();
+    let player = Player::new(clocked(), sender).unwrap();
+    for step in 0..60 {
+        player.play(media(&a), Some(media(&b))).unwrap();
+        assert_eq!(next_event(&events), started("a.wav", false));
+        player.seek(millis(2_500)).unwrap();
+        std::thread::sleep(Duration::from_micros(step * 250));
+        player.seek(millis(1_000)).unwrap();
+        wait_until(&player, &format!("back, step {step}"), |p| {
+            let position = p.snapshot().position;
+            position > millis(1_020) && position < millis(1_500)
+        });
+        assert!(events.try_recv().is_err(), "step {step}");
+    }
 }
 
 #[test]

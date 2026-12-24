@@ -28,6 +28,8 @@ const POSITION_INTERVAL: gst::ClockTime = gst::ClockTime::from_mseconds(34);
 /// A failed preload can swallow the end of the current track. Without progress
 /// for this long, the track is treated as finished.
 const DRAIN_LIMIT: Duration = Duration::from_millis(700);
+/// How long a handover may keep a stop waiting. It normally takes milliseconds.
+const SWITCH_LIMIT: Duration = Duration::from_millis(500);
 
 /// A change can be announced a moment before the list shows it. The list is read
 /// at once and again after this.
@@ -199,6 +201,7 @@ impl Player {
             .ok_or_else(|| PlayerError("the pipeline has no bus".to_owned()))?;
         let slots = Arc::new(Mutex::new(Slots::default()));
         connect_about_to_finish(&pipeline, &slots);
+        watch_switching(&pipeline, &slots);
 
         let outputs_changed = Arc::new(AtomicBool::new(system_output));
         if system_output {
@@ -231,6 +234,8 @@ impl Player {
             volume: 1.0,
             requested_at: None,
             draining: None,
+            wanted: None,
+            group: None,
             parked: None,
             returning: None,
             monitor,
@@ -355,6 +360,22 @@ struct Slots {
     /// Handed to the pipeline, `STREAM_START` not seen yet. Oldest first, because
     /// a very short file can run out before its own start reaches the bus.
     expected: VecDeque<Media>,
+    /// Handovers in which the pipeline still holds the source of the old track.
+    switching: usize,
+}
+
+/// Notices when the pipeline has let go of the old track's source.
+fn watch_switching(pipeline: &gst::Pipeline, slots: &Arc<Mutex<Slots>>) {
+    let slots = Arc::downgrade(slots);
+    pipeline.connect("deep-element-removed", false, move |values| {
+        let element = values.get(2)?.get::<gst::Element>().ok()?;
+        if element.factory()?.name() == "urisourcebin" {
+            let slots = slots.upgrade()?;
+            let mut slots = lock(&slots);
+            slots.switching = slots.switching.saturating_sub(1);
+        }
+        None
+    });
 }
 
 fn connect_about_to_finish(pipeline: &gst::Pipeline, slots: &Arc<Mutex<Slots>>) {
@@ -367,6 +388,7 @@ fn connect_about_to_finish(pipeline: &gst::Pipeline, slots: &Arc<Mutex<Slots>>) 
             let next = slots.next.take()?;
             let uri = next.uri.clone();
             slots.expected.push_back(next);
+            slots.switching += 1;
             uri
         };
         // Not under the lock: setting the URI can start the next source at once.
@@ -414,6 +436,10 @@ struct Worker {
     requested_at: Option<Instant>,
     /// Set after a failed preload, see [`DRAIN_LIMIT`].
     draining: Option<Drain>,
+    /// Where to seek as soon as the pipeline can.
+    wanted: Option<Nanoseconds>,
+    /// The group of streams that plays, as GStreamer numbers them.
+    group: Option<gst::GroupId>,
     parked: Option<Parked>,
     returning: Option<Returning>,
     /// Only for the system output.
@@ -448,7 +474,7 @@ impl Worker {
             }
             self.check_returning();
             // Without a reason to look again, sleep until something happens.
-            let poll = if self.returning.is_some() {
+            let poll = if self.returning.is_some() || self.wanted.is_some() {
                 Some(MOVE_INTERVAL)
             } else if self.transport.state() == PlaybackState::Playing
                 || self.outputs_settle_at.is_some()
@@ -461,6 +487,7 @@ impl Worker {
             if let Some(message) = message {
                 self.handle_message(&message);
             }
+            self.seek_if_wanted();
             self.refresh_position();
         }
     }
@@ -528,11 +555,7 @@ impl Worker {
         self.halt(gst::State::Ready);
         self.parked = None;
         self.announce = true;
-        {
-            let mut slots = lock(&self.slots);
-            slots.next = next;
-            slots.expected.push_back(media.clone());
-        }
+        lock(&self.slots).expected.push_back(media.clone());
         self.pipeline.set_property("uri", &media.uri);
         self.current = Some(media);
         {
@@ -549,6 +572,9 @@ impl Worker {
             let _ = self.pipeline.state(gst::ClockTime::from_seconds(5));
             self.seek_pipeline(at);
         }
+        // Named last: a short file runs out while it prerolls, and its handover
+        // would meet the seek.
+        lock(&self.slots).next = next;
     }
 
     /// Opens the current track again, when its source is already gone or the
@@ -713,6 +739,7 @@ impl Worker {
 
     /// Joins the streaming threads and forgets everything handed to them.
     fn halt(&mut self, state: gst::State) {
+        self.finish_switching();
         self.set_state(state);
         self.bus.set_flushing(true);
         self.bus.set_flushing(false);
@@ -720,6 +747,28 @@ impl Worker {
         self.started = false;
         self.replacement = None;
         self.draining = None;
+        self.wanted = None;
+        self.group = None;
+    }
+
+    /// Lets a running handover finish and prevents a new one.
+    ///
+    /// Why: `uridecodebin3` (seen in 1.28.10) deadlocks when it is stopped while
+    /// it switches sources. Its streaming thread holds the stream lock and wants
+    /// the state lock, and the stopping thread the other way round.
+    fn finish_switching(&self) {
+        let begin = Instant::now();
+        loop {
+            {
+                let mut slots = lock(&self.slots);
+                slots.next = None;
+                // The limit is for a follower that never gets as far as the switch.
+                if slots.switching == 0 || begin.elapsed() > SWITCH_LIMIT {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 
     fn set_state(&self, state: gst::State) {
@@ -739,6 +788,8 @@ impl Worker {
     }
 
     fn seek(&mut self, to: Nanoseconds) {
+        // The latest seek counts, also over one that still waits.
+        self.wanted = None;
         if !matches!(
             self.transport.state(),
             PlaybackState::Playing | PlaybackState::Paused
@@ -756,14 +807,41 @@ impl Worker {
             lock(&self.snapshot).position = to;
             return;
         }
+        // Why: GStreamer refuses a seek while it still works on the one before. When
+        // the seek bar is dragged, the last position counts, so it is kept.
+        if self.pipeline.state(gst::ClockTime::ZERO).0 == Ok(gst::StateChangeSuccess::Async) {
+            self.wanted = Some(to);
+            lock(&self.snapshot).position = to;
+            return;
+        }
         if let Some(armed) = handed_over {
             // The pipeline already left this track's source. Open it again.
             let next = self.replacement.take().unwrap_or(armed);
             self.reopen(next, to, self.started);
         } else {
             self.seek_pipeline(to);
+            let armed = {
+                let slots = lock(&self.slots);
+                self.handed_over(&slots)
+                    .then(|| slots.expected.back().cloned())
+            };
+            if let Some(next) = armed {
+                // The handover began during the seek, so one of them may be lost.
+                self.reopen(next, to, self.started);
+            }
         }
         lock(&self.snapshot).position = to;
+    }
+
+    /// Makes up for a seek that came too early.
+    fn seek_if_wanted(&mut self) {
+        if self.wanted.is_some()
+            && self.pipeline.state(gst::ClockTime::ZERO).0 != Ok(gst::StateChangeSuccess::Async)
+        {
+            if let Some(to) = self.wanted.take() {
+                self.seek(to);
+            }
+        }
     }
 
     fn seek_pipeline(&self, to: Nanoseconds) {
@@ -782,7 +860,7 @@ impl Worker {
     fn handle_message(&mut self, message: &gst::Message) {
         use gst::MessageView;
         match message.view() {
-            MessageView::StreamStart(_) => self.stream_started(),
+            MessageView::StreamStart(start) => self.stream_started(start.group_id()),
             MessageView::Eos(_) => self.track_ended(),
             MessageView::AsyncDone(_) => {
                 if let Some(at) = self.requested_at.take() {
@@ -803,7 +881,13 @@ impl Worker {
         self.publish_state();
     }
 
-    fn stream_started(&mut self) {
+    fn stream_started(&mut self, group: Option<gst::GroupId>) {
+        // After a seek the same track can report its start again. Every track is a
+        // group of its own, so that is not mistaken for the follower.
+        if self.started && group.is_some() && group == self.group {
+            return;
+        }
+        self.group = group;
         if self.monitor.is_some() && plays_into_nothing(&self.pipeline) {
             self.output_failed("no audio output".to_owned());
             return;
@@ -873,6 +957,8 @@ impl Worker {
         let armed = {
             let mut slots = lock(&self.slots);
             if self.handed_over(&slots) {
+                // No switch follows an error.
+                slots.switching = 0;
                 slots.expected.pop_back()
             } else {
                 None
@@ -917,6 +1003,10 @@ impl Worker {
 
     fn refresh_position(&mut self) {
         if self.transport.state() != PlaybackState::Playing || !self.started {
+            return;
+        }
+        if self.wanted.is_some() {
+            // The position is still the one before the seek.
             return;
         }
         if let Some(position) = self.pipeline.query_position::<gst::ClockTime>() {
