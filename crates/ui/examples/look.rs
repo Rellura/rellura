@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Draws the new window in several states and saves pictures of it.
 //!
-//! `look <collection copy> <output folder>` — nothing is played or changed.
+//! `look <output folder> [en|de]` — music and covers are invented, nothing is played.
 
 use std::path::Path;
 use std::rc::Rc;
 use std::time::Duration;
 
-use player_library::Library;
 use player_ui::art::{for_background, tile, Rgb};
 use player_ui::covers::load;
-use player_ui::ListedTrack;
+use player_ui::{Lang, ListedTrack};
 use slint::{Color, ComponentHandle, Image, LogicalSize, ModelRc, Timer, VecModel};
 
 slint::include_modules!();
@@ -69,72 +68,159 @@ fn show(ui: &MainWindow, tracks: &[&ListedTrack], current: usize) {
     ui.set_seekable(true);
     ui.set_progress(0.38);
     ui.set_volume(0.8);
-    ui.set_device("Bose NC 700 HP".into());
+    ui.set_device("Headphones".into());
     ui.set_status("".into());
+}
+
+/// Album, artist, and titles. All invented, so the pictures can be published.
+const ALBUMS: [(&str, &str, &[&str]); 4] = [
+    (
+        "Paper Lanterns",
+        "Mira Solberg Trio",
+        &[
+            "Harbour Lights",
+            "Slow Tram Home",
+            "Second Snow",
+            "Letters to June",
+        ],
+    ),
+    (
+        "Low Orbit",
+        "Kestrel & Vane",
+        &[
+            "Ignition",
+            "Blue Marble",
+            "Night Side",
+            "Re-entry",
+            "Splashdown",
+        ],
+    ),
+    (
+        "Strings in an Empty Hall",
+        "Orla Dunmore",
+        &[
+            "Prelude in Dust",
+            "The Long Corridor",
+            "Balcony",
+            "Last Row",
+        ],
+    ),
+    (
+        "Copper Season",
+        "The Weathervanes",
+        &[
+            "Tin Roof",
+            "Rust and Honey",
+            "County Line",
+            "Ladder",
+            "Embers",
+        ],
+    ),
+];
+
+/// Only the albums before this one have a picture.
+const WITHOUT_COVER: usize = 2;
+
+fn library(covers: &Path) -> Vec<ListedTrack> {
+    let mut tracks = Vec::new();
+    for (index, (album, artist, titles)) in ALBUMS.iter().enumerate() {
+        for (number, title) in titles.iter().enumerate() {
+            tracks.push(ListedTrack {
+                title: (*title).to_owned(),
+                artist: (*artist).to_owned(),
+                album: (*album).to_owned(),
+                path: format!("{}/{index}/{number}.flac", covers.display()),
+                duration: Some(Duration::from_secs(171 + (index * 47 + number * 38) as u64)),
+                ..ListedTrack::default()
+            });
+        }
+    }
+    tracks
+}
+
+/// A sun over water, dark or light. The covers are found like real ones, as
+/// `cover.png` next to the music.
+fn paint_covers(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    const EDGE: u32 = 800;
+    let palettes = [
+        ([24, 32, 58], [214, 96, 72], [250, 196, 120]),
+        ([226, 222, 208], [150, 186, 190], [240, 130, 90]),
+    ];
+    for (index, (top, bottom, sun)) in palettes.into_iter().enumerate().take(WITHOUT_COVER) {
+        let picture = image::RgbImage::from_fn(EDGE, EDGE, |x, y| {
+            let (x, y) = (x as f32 / EDGE as f32, y as f32 / EDGE as f32);
+            // Below the horizon the sun breaks into stripes.
+            let striped = y > 0.62 && (y * 60.0).fract() < 0.45;
+            if (x - 0.5).hypot(y - 0.55) < 0.24 && !striped {
+                return image::Rgb(sun);
+            }
+            let mix = |from: u8, to: u8| (f32::from(from) * (1.0 - y) + f32::from(to) * y) as u8;
+            image::Rgb([0, 1, 2].map(|c: usize| mix(top[c], bottom[c])))
+        });
+        let place = folder.join(index.to_string());
+        std::fs::create_dir_all(&place)?;
+        picture.save(place.join("cover.png"))?;
+    }
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
-    let (Some(collection), Some(folder)) = (args.next(), args.next()) else {
-        return Err("usage: look <collection copy> <output folder>".into());
+    let Some(folder) = args.next() else {
+        return Err("usage: look <output folder> [en|de]".into());
     };
-    let library = Library::open(Path::new(&collection))?;
-    let all: Rc<Vec<ListedTrack>> = Rc::new(
-        library
-            .all_tracks()?
-            .into_iter()
-            .map(ListedTrack::from)
-            .collect(),
-    );
+    let lang = match args.next().as_deref() {
+        None | Some("en") => Lang::En,
+        Some("de") => Lang::De,
+        Some(other) => return Err(format!("no language {other}").into()),
+    };
+    std::fs::create_dir_all(&folder)?;
+    let covers = Path::new(&folder).join("covers");
+    paint_covers(&covers)?;
+    let all = Rc::new(library(&covers));
+    let total = all.len();
     let ui = MainWindow::new()?;
-    ui.set_count_text("11.515 Stücke".into());
+    slint::select_bundled_translation(lang.code())?;
 
     type Scene = (&'static str, f32, f32, Box<dyn Fn(&MainWindow)>);
-    let with_cover = |album: &'static str, row: usize| {
+    // Every scene sets all it shows, so the order does not matter.
+    let playing = |album: usize, row: usize| {
         let all = all.clone();
         move |ui: &MainWindow| {
-            let first = all.iter().position(|t| t.album == album).unwrap_or(0);
-            let from = first.saturating_sub(3);
-            let shown: Vec<&ListedTrack> = all[from..].iter().take(60).collect();
-            show(ui, &shown, first - from + row);
-        }
-    };
-    let untagged = {
-        let all = all.clone();
-        move |ui: &MainWindow| {
-            let shown: Vec<&ListedTrack> = all
+            let before: usize = ALBUMS[..album]
                 .iter()
-                .filter(|t| t.artist == "Architects" && t.album.is_empty())
-                .take(60)
-                .collect();
-            show(ui, &shown, 4);
+                .map(|(_, _, titles)| titles.len())
+                .sum();
+            show(ui, &all.iter().collect::<Vec<_>>(), before + row);
+            ui.set_count_text(lang.count(total, total).into());
+            ui.set_query("".into());
+            ui.set_collection_empty(false);
+            ui.set_help_open(false);
         }
     };
-    let (second, third, fourth) = (
-        untagged.clone(),
-        with_cover("90125", 2),
-        with_cover("Tres Hombres", 4),
-    );
     let scenes: Vec<Scene> = vec![
+        ("1-cover", 1280.0, 800.0, Box::new(playing(0, 1))),
         (
-            "1-cover",
+            "2-no-cover",
             1600.0,
             960.0,
-            Box::new(with_cover("Constellations", 3)),
+            Box::new(playing(WITHOUT_COVER, 1)),
         ),
-        ("2-no-cover", 1600.0, 960.0, Box::new(untagged)),
-        ("3-light-cover", 1180.0, 760.0, Box::new(third)),
-        ("4-small", 640.0, 620.0, Box::new(fourth)),
+        ("3-light-cover", 1180.0, 760.0, Box::new(playing(1, 2))),
+        ("4-small", 640.0, 620.0, Box::new(playing(0, 2))),
         (
             "5-search-empty",
             1180.0,
             760.0,
-            Box::new(move |ui| {
-                second(ui);
-                ui.set_playing(false);
-                ui.set_tracks(ModelRc::default());
-                ui.set_query("qwertz".into());
-                ui.set_count_text("0 von 11.515 Stücken".into());
+            Box::new({
+                let scene = playing(2, 1);
+                move |ui| {
+                    scene(ui);
+                    ui.set_playing(false);
+                    ui.set_tracks(ModelRc::default());
+                    ui.set_query("qwertz".into());
+                    ui.set_count_text(lang.count(0, total).into());
+                }
             }),
         ),
         (
@@ -142,13 +228,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             1180.0,
             760.0,
             Box::new({
-                let scene = with_cover("Let It Be", 2);
-                move |ui: &MainWindow| {
+                let scene = playing(3, 1);
+                move |ui| {
                     scene(ui);
-                    ui.set_query("".into());
-                    ui.set_count_text("11.515 Stücke".into());
                     ui.set_playing(false);
-                    ui.set_status("Tonausgabe getrennt: Bose NC 700 HP".into());
+                    ui.set_status(lang.output_lost("Headphones").into());
                 }
             }),
         ),
@@ -159,12 +243,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Box::new(|ui| {
                 ui.set_tracks(ModelRc::default());
                 ui.set_status("".into());
+                ui.set_query("".into());
+                ui.set_help_open(false);
+                ui.set_playing(false);
                 ui.set_collection_empty(true);
                 ui.set_count_text("".into());
                 ui.set_now_title("".into());
                 ui.set_now_artist("".into());
                 ui.set_now_album("".into());
-                ui.set_device("Bose NC 700 HP".into());
+                ui.set_device("Headphones".into());
                 ui.set_seekable(false);
                 ui.set_progress(0.0);
                 ui.set_position_text("0:00".into());
@@ -179,22 +266,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 );
             }),
         ),
+        (
+            "8-help",
+            1180.0,
+            760.0,
+            Box::new({
+                let scene = playing(3, 2);
+                move |ui| {
+                    scene(ui);
+                    ui.set_help_open(true);
+                }
+            }),
+        ),
+        (
+            "9-settings",
+            1180.0,
+            760.0,
+            Box::new({
+                let scene = playing(3, 2);
+                move |ui| {
+                    scene(ui);
+                    ui.set_has_light_sensor(true);
+                    ui.set_follow_room(true);
+                    ui.set_settings_open(true);
+                }
+            }),
+        ),
     ];
-    let mut scenes = scenes;
-    scenes.push((
-        "8-help",
-        1180.0,
-        760.0,
-        Box::new({
-            let scene = with_cover("Let It Be", 2);
-            move |ui: &MainWindow| {
-                scene(ui);
-                ui.set_collection_empty(false);
-                ui.set_count_text("11.515 Stücke".into());
-                ui.set_help_open(true);
-            }
-        }),
-    ));
     // Each scene gets time to settle: one tick to change it, the next to save it.
     let weak = ui.as_weak();
     let step = std::cell::Cell::new(0usize);
