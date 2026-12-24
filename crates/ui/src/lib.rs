@@ -18,12 +18,14 @@ mod location;
 pub mod room;
 mod session;
 mod settings;
+pub mod text;
 mod theme;
 pub mod tidy;
 
 pub use catalog::ListedTrack;
 pub use controller::{Controller, Deck};
-pub use gui::run_gui;
+pub use gui::{run_gui, speak};
 pub use location::open_collection;
 pub use session::{Key, Phase, Row, Session};
-pub use theme::{label, motion, Lang, Motion};
+pub use text::Lang;
+pub use theme::{label, motion, Motion};

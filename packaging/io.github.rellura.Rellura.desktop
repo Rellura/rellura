@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Rellura
+GenericName=Music Player
+GenericName[de]=Musikplayer
+Comment=Play your local music without gaps
+Comment[de]=Spielt deine lokale Musik ohne Lücken
+Exec=rellura
+Icon=io.github.rellura.Rellura
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;flac;gapless;Musik;
+StartupNotify=true
+StartupWMClass=io.github.rellura.Rellura

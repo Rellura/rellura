@@ -33,7 +33,7 @@ export component PlayerBar {
         width: 100%;
         value <=> root.progress;
         enabled: root.seekable;
-        label: "Position";
+        label: @tr("Position");
         step: 0.02;
         released(value) => {
             root.seek-to(value);
@@ -88,7 +88,7 @@ export component PlayerBar {
             alignment: center;
             IconButton {
                 icon: @image-url("icons/previous.svg");
-                label: "Vorheriger";
+                label: @tr("Previous");
                 clicked => {
                     root.previous-track();
                 }
@@ -100,7 +100,7 @@ export component PlayerBar {
                 size: 52px;
                 primary: true;
                 icon: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg");
-                label: root.playing ? "Pause" : "Wiedergabe";
+                label: root.playing ? @tr("Pause") : @tr("Play");
                 clicked => {
                     root.play-pause();
                 }
@@ -110,7 +110,7 @@ export component PlayerBar {
             alignment: center;
             IconButton {
                 icon: @image-url("icons/next.svg");
-                label: "Nächster";
+                label: @tr("Next");
                 clicked => {
                     root.next-track();
                 }
@@ -137,7 +137,7 @@ export component PlayerBar {
             font-size: 14px;
             vertical-alignment: center;
             overflow: elide;
-            accessible-label: "Ausgabe: " + root.device;
+            accessible-label: @tr("Output: {}", root.device);
         }
         Rectangle {
             width: root.compact ? 0px : 12px;
@@ -153,7 +153,7 @@ export component PlayerBar {
             LineSlider {
                 width: 112px;
                 inset: 7px;
-                label: "Lautstärke";
+                label: @tr("Volume");
                 value <=> root.volume;
                 changed(value) => {
                     root.volume-changed(value);

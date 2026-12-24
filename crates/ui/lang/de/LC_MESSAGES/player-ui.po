@@ -1,0 +1,97 @@
+# German texts of the window. The English ones are in ui/*.slint.
+msgid ""
+msgstr ""
+"Language: de\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgid ", current track"
+msgstr ", aktuelles Stück"
+
+msgid "Add a folder:  rellura scan ~/Music"
+msgstr "Füge einen Ordner hinzu:  rellura scan ~/Musik"
+
+msgid "Back to the list"
+msgstr "Zurück zur Liste"
+
+msgid "Jump 10 seconds"
+msgstr "10 Sekunden springen"
+
+msgid "Keyboard shortcuts"
+msgstr "Tastenkürzel"
+
+msgid "Match contrast to the light in the room"
+msgstr "Kontrast an Umgebungslicht anpassen"
+
+msgid "Next"
+msgstr "Nächster"
+
+msgid "Next, previous"
+msgstr "Nächster, vorheriger"
+
+msgid "No music yet"
+msgstr "Noch keine Musik"
+
+msgid "No title, artist, or album matches “{}”."
+msgstr "Kein Titel, Künstler oder Album passt zu „{}“."
+
+msgid "Nothing found"
+msgstr "Nichts gefunden"
+
+msgid "Nothing is playing"
+msgstr "Nichts spielt"
+
+msgid "Output: {}"
+msgstr "Ausgabe: {}"
+
+msgid "Pause"
+msgstr "Pause"
+
+msgid "Pause and resume"
+msgstr "Pause und weiter"
+
+msgid "Pick a track and press Enter"
+msgstr "Wähle ein Stück und drücke Enter"
+
+msgid "Play"
+msgstr "Wiedergabe"
+
+msgid "Play the selection"
+msgstr "Auswahl spielen"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Previous"
+msgstr "Vorheriger"
+
+msgid "Search"
+msgstr "Suchen"
+
+msgid "Select"
+msgstr "Auswählen"
+
+msgid "Settings"
+msgstr "Einstellungen"
+
+msgid "Space"
+msgstr "Leertaste"
+
+msgid "Text and surfaces get clearer in a bright room and softer in a dark one. The screen brightness stays as it is."
+msgstr "In hellen Räumen werden Schrift und Flächen deutlicher, in dunklen sanfter. Die Bildschirmhelligkeit bleibt unverändert."
+
+msgid "This computer reports no light sensor. The player keeps its normal look."
+msgstr "Dieser Computer meldet keinen Lichtsensor. Der Player zeigt sein normales Aussehen."
+
+msgid "Tracks"
+msgstr "Stücke"
+
+msgid "Untitled"
+msgstr "Ohne Titel"
+
+msgid "Update"
+msgstr "Aktualisieren"
+
+msgid "Volume"
+msgstr "Lautstärke"

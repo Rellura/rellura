@@ -12,6 +12,7 @@ use player_engine_gst::{Event, EventKind, Media, Player, PlayerError, PlayerSnap
 use player_playlist::Queue;
 
 use crate::catalog::ListedTrack;
+use crate::text::Lang;
 
 /// "Previous" restarts a track that has played longer than this.
 const RESTART_AFTER: Nanoseconds = Nanoseconds::from_secs(3);
@@ -64,6 +65,8 @@ impl Deck for Player {
 
 pub struct Controller<D> {
     deck: D,
+    /// Of the problems it reports.
+    lang: Lang,
     queue: Queue<ListedTrack>,
     generation: u64,
     /// Queue index the deck will play after the current track.
@@ -74,9 +77,10 @@ pub struct Controller<D> {
 }
 
 impl<D: Deck> Controller<D> {
-    pub fn new(deck: D) -> Self {
+    pub fn new(deck: D, lang: Lang) -> Self {
         Self {
             deck,
+            lang,
             queue: Queue::new(),
             generation: 0,
             follower: None,
@@ -188,7 +192,7 @@ impl<D: Deck> Controller<D> {
                 self.play_follower()
             }
             EventKind::OutputLost { output } => {
-                self.problem = Some(format!("Pausiert, Tonausgabe getrennt: {output}"));
+                self.problem = Some(self.lang.output_lost(&output));
                 true
             }
             EventKind::OutputReturned => {
@@ -196,9 +200,7 @@ impl<D: Deck> Controller<D> {
                 true
             }
             EventKind::OutputElsewhere { output } => {
-                self.problem = Some(format!(
-                    "Pausiert: Das System spielt auf „{output}“. Leertaste spielt dort weiter."
-                ));
+                self.problem = Some(self.lang.output_elsewhere(&output));
                 true
             }
             // A follower can be named just after a very short track ran out.
@@ -318,7 +320,7 @@ mod tests {
                 ..ListedTrack::default()
             })
             .collect();
-        let mut controller = Controller::new(FakeDeck::default());
+        let mut controller = Controller::new(FakeDeck::default(), Lang::En);
         controller.play_list(tracks, index);
         controller
     }
@@ -436,7 +438,7 @@ mod tests {
             log(&c),
             ["play a then -", "pause", "resume", "play a then -"]
         );
-        assert!(!Controller::new(FakeDeck::default()).toggle());
+        assert!(!Controller::new(FakeDeck::default(), Lang::En).toggle());
     }
 
     #[test]
@@ -448,16 +450,14 @@ mod tests {
         };
         assert!(c.on_event(event(1, lost)));
         assert_eq!(at(&c), "a");
-        assert_eq!(c.problem(), Some("Pausiert, Tonausgabe getrennt: USB"));
+        assert_eq!(c.problem(), Some("Paused, output disconnected: USB"));
         c.on_event(event(1, EventKind::OutputReturned));
         assert_eq!(c.problem(), None);
         let elsewhere = EventKind::OutputElsewhere {
-            output: "Lautsprecher".into(),
+            output: "Speakers".into(),
         };
         c.on_event(event(1, elsewhere));
-        assert!(c
-            .problem()
-            .is_some_and(|text| text.contains("Lautsprecher")));
+        assert!(c.problem().is_some_and(|text| text.contains("Speakers")));
         assert_eq!(log(&c), ["play a then b"]);
     }
 

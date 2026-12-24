@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#![forbid(unsafe_code)]
+//! Words that Rust puts on screen, in every language of the player.
+//!
+//! Text in the `.slint` files is English there and translated in
+//! `lang/<code>/LC_MESSAGES/player-ui.po`. [`Lang::from_env`] decides for both.
+//! Messages for the terminal stay English, so reports can be compared.
+
+use std::env;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    De,
+    En,
+}
+
+impl Lang {
+    /// The language of the desktop session. English when it is not translated.
+    #[must_use]
+    pub fn from_env() -> Self {
+        // In the order POSIX gives them. An empty one counts as unset.
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .filter_map(|name| env::var(name).ok())
+            .find(|value| !value.is_empty());
+        Self::from_locale(&locale.unwrap_or_default())
+    }
+
+    /// Reads a locale such as `de_AT.UTF-8`.
+    fn from_locale(locale: &str) -> Self {
+        match locale.split(['_', '.', '@', '-']).next() {
+            Some("de") => Self::De,
+            _ => Self::En,
+        }
+    }
+
+    /// The name of the translation for Slint. English is the text in the files.
+    #[must_use]
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::De => "de",
+            Self::En => "",
+        }
+    }
+
+    /// `37 of 11,515 tracks`, or only the total when all are shown.
+    #[must_use]
+    pub fn count(self, shown: usize, total: usize) -> String {
+        let (part, all) = (self.grouped(shown), self.grouped(total));
+        match (self, shown, total) {
+            (_, _, 0) => String::new(),
+            (Self::De, 1, 1) => "1 Stück".to_owned(),
+            (Self::En, 1, 1) => "1 track".to_owned(),
+            (Self::De, ..) if shown == total => format!("{all} Stücke"),
+            (Self::En, ..) if shown == total => format!("{all} tracks"),
+            (Self::De, ..) => format!("{part} von {all} Stücken"),
+            (Self::En, ..) => format!("{part} of {all} tracks"),
+        }
+    }
+
+    /// Thousands separated as usual in the language.
+    fn grouped(self, number: usize) -> String {
+        let separator = match self {
+            Self::De => '.',
+            Self::En => ',',
+        };
+        let digits = number.to_string();
+        let mut text = String::new();
+        for (index, digit) in digits.chars().enumerate() {
+            if index > 0 && (digits.len() - index).is_multiple_of(3) {
+                text.push(separator);
+            }
+            text.push(digit);
+        }
+        text
+    }
+
+    pub(crate) fn add_folder(self) -> &'static str {
+        match self {
+            Self::De => "Ordner hinzufügen: rellura scan ~/Musik",
+            Self::En => "Add a folder: rellura scan ~/Music",
+        }
+    }
+
+    pub(crate) fn scan_failed(self, error: &str) -> String {
+        match self {
+            Self::De => format!("Fehler: {error}"),
+            Self::En => format!("Error: {error}"),
+        }
+    }
+
+    pub(crate) fn scan_progress(self, done: usize, total: usize) -> String {
+        match self {
+            Self::De => format!("liest {done} / {total}"),
+            Self::En => format!("reading {done} / {total}"),
+        }
+    }
+
+    pub(crate) fn scan_result(self, read: usize, removed: usize) -> String {
+        match self {
+            Self::De => format!("{read} gelesen, {removed} entfernt"),
+            Self::En => format!("{read} read, {removed} removed"),
+        }
+    }
+
+    pub(crate) fn scan_problems(self, count: usize, first: &str) -> String {
+        match (self, count) {
+            (Self::De, 1) => format!("1 Problem: {first}"),
+            (Self::En, 1) => format!("1 problem: {first}"),
+            (Self::De, _) => format!("{count} Probleme, zuerst {first}"),
+            (Self::En, _) => format!("{count} problems, first {first}"),
+        }
+    }
+
+    pub(crate) fn setting_not_saved(self, error: &str) -> String {
+        match self {
+            Self::De => format!("Einstellung nicht gespeichert: {error}"),
+            Self::En => format!("Setting not saved: {error}"),
+        }
+    }
+
+    #[must_use]
+    pub fn output_lost(self, output: &str) -> String {
+        match self {
+            Self::De => format!("Pausiert, Tonausgabe getrennt: {output}"),
+            Self::En => format!("Paused, output disconnected: {output}"),
+        }
+    }
+
+    pub(crate) fn output_elsewhere(self, output: &str) -> String {
+        match self {
+            Self::De => {
+                format!("Pausiert: Das System spielt auf „{output}“. Leertaste spielt dort weiter.")
+            }
+            Self::En => {
+                format!("Paused: the system plays on “{output}”. Press space to continue there.")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+
+    #[test]
+    fn the_locale_picks_the_language_and_english_is_the_fallback() {
+        for german in ["de", "de_DE.UTF-8", "de_AT@euro", "de-CH"] {
+            assert_eq!(Lang::from_locale(german), Lang::De, "{german}");
+        }
+        for other in ["", "C", "en_US.UTF-8", "fr_FR.UTF-8", "den_CA"] {
+            assert_eq!(Lang::from_locale(other), Lang::En, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_count_names_both_numbers_only_when_filtered() {
+        assert_eq!(Lang::De.count(0, 0), "");
+        assert_eq!(Lang::De.count(1, 1), "1 Stück");
+        assert_eq!(Lang::De.count(11_515, 11_515), "11.515 Stücke");
+        assert_eq!(Lang::De.count(0, 1_234_567), "0 von 1.234.567 Stücken");
+        assert_eq!(Lang::En.count(1, 1), "1 track");
+        assert_eq!(Lang::En.count(37, 11_515), "37 of 11,515 tracks");
+    }
+
+    /// The literals after `start` in `text`, up to the closing quote.
+    fn literals(text: &str, start: &str) -> BTreeSet<String> {
+        text.split(start)
+            .skip(1)
+            .filter_map(|rest| rest.split_once('"'))
+            .map(|(literal, _)| literal.to_owned())
+            .filter(|literal| !literal.is_empty())
+            .collect()
+    }
+
+    /// Slint shows a missing translation in English without a word about it.
+    #[test]
+    fn every_text_of_the_window_is_translated_and_none_is_left_over() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut used = BTreeSet::new();
+        for entry in fs::read_dir(root.join("ui")).unwrap() {
+            let path = entry.unwrap().path();
+            if path
+                .extension()
+                .is_some_and(|extension| extension == "slint")
+            {
+                used.extend(literals(&fs::read_to_string(path).unwrap(), "@tr(\""));
+            }
+        }
+        let catalog = fs::read_to_string(root.join("lang/de/LC_MESSAGES/player-ui.po")).unwrap();
+        assert!(!used.is_empty());
+        assert_eq!(used, literals(&catalog, "\nmsgid \""));
+        let (_, entries) = catalog.split_once("\n\n").unwrap();
+        assert!(!entries.contains("msgstr \"\""), "an entry is empty");
+    }
+}

@@ -54,7 +54,7 @@ export component TrackRow {
         alignment: center;
         spacing: 3px;
         Text {
-            text: root.track.title == "" ? "Ohne Titel" : root.track.title;
+            text: root.track.title == "" ? @tr("Untitled") : root.track.title;
             color: root.current ? Theme.accent : Theme.ink;
             font-size: 14px;
             font-weight: 500;

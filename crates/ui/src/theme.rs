@@ -8,16 +8,12 @@
 
 use std::time::Duration;
 
+use crate::text::Lang;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Motion {
     pub track_change: Duration,
     pub tabular_time: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lang {
-    De,
-    En,
 }
 
 #[must_use]

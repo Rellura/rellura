@@ -3,7 +3,8 @@
 
 use player_core::{OutputProfile, ResolvedRoute, FORCED_SYSTEM_WORD};
 
-use crate::theme::{label, Lang};
+use crate::text::Lang;
+use crate::theme::label;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Phase {
@@ -208,7 +209,6 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Lang;
     use player_core::{resolve_route, OutputProfile, SinkClass};
 
     fn rows() -> Vec<Row> {

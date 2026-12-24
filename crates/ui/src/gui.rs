@@ -22,9 +22,12 @@ use crate::covers::{CoverLoader, LoadedCover};
 use crate::location::{locate_collection, open_collection};
 use crate::room::{Follow, RoomLight, RoomWatch};
 use crate::settings::Settings;
+use crate::text::Lang;
 
 slint::include_modules!();
 
+/// Names the desktop entry and the icon in `packaging/`.
+const APP_ID: &str = "io.github.rellura.Rellura";
 /// Position on screen. The timer stops while nothing plays.
 const REFRESH: Duration = Duration::from_millis(50);
 /// Polls without playback before the timer stops. One second, because a request
@@ -64,6 +67,7 @@ impl Model for ShownTracks {
 /// Everything the callbacks share. `RefCell` because Slint callbacks are `Fn`
 /// and run on one thread; each callback borrows once and never calls another.
 struct App {
+    lang: Lang,
     library: Library,
     /// `Rc` because the list model on screen shares both.
     catalog: Rc<Vec<ListedTrack>>,
@@ -122,7 +126,7 @@ impl App {
             shown: self.shown.clone(),
         }));
         ui.set_selected(0);
-        ui.set_count_text(count_text(self.shown.len(), self.catalog.len()).into());
+        ui.set_count_text(self.lang.count(self.shown.len(), self.catalog.len()).into());
         self.mark_current(ui);
         Ok(())
     }
@@ -175,11 +179,11 @@ impl App {
         }
         match self.library.folders() {
             Ok(folders) if folders.is_empty() => {
-                ui.set_library_status("Ordner hinzufügen: player scan ~/Music".into());
+                ui.set_library_status(self.lang.add_folder().into());
             }
             Ok(_) => {
                 ui.set_scanning(true);
-                self.scan = Some(BackgroundScan::start(ui));
+                self.scan = Some(BackgroundScan::start(ui, self.lang));
             }
             Err(error) => ui.set_library_status(error.to_string().into()),
         }
@@ -261,29 +265,6 @@ fn length_text(duration: Duration) -> String {
     ))
 }
 
-/// `37 von 11.515 Stücken`, or only the total when all are shown.
-fn count_text(shown: usize, total: usize) -> String {
-    match (shown, total) {
-        (_, 0) => String::new(),
-        (1, 1) => "1 Stück".to_owned(),
-        _ if shown == total => format!("{} Stücke", grouped(total)),
-        _ => format!("{} von {} Stücken", grouped(shown), grouped(total)),
-    }
-}
-
-/// Thousands separated by a dot, as usual in German.
-fn grouped(number: usize) -> String {
-    let digits = number.to_string();
-    let mut text = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            text.push('.');
-        }
-        text.push(digit);
-    }
-    text
-}
-
 /// `m:ss`, or `h:mm:ss` from one hour.
 fn clock(time: Nanoseconds) -> String {
     let seconds = time.get().max(0) / 1_000_000_000;
@@ -314,7 +295,7 @@ struct BackgroundScan {
 }
 
 impl BackgroundScan {
-    fn start(ui: &MainWindow) -> Self {
+    fn start(ui: &MainWindow, lang: Lang) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let ui = ui.as_weak();
@@ -323,8 +304,8 @@ impl BackgroundScan {
                 // Fails only when the window is gone, and then nobody reads it.
                 let _ = ui.upgrade_in_event_loop(move |ui| ui.set_library_status(text.into()));
             };
-            let summary =
-                scan_folders(&stop, &say).unwrap_or_else(|error| format!("Fehler: {error}"));
+            let summary = scan_folders(&stop, lang, &say)
+                .unwrap_or_else(|error| lang.scan_failed(&error.to_string()));
             let _ = ui.upgrade_in_event_loop(move |ui| {
                 ui.set_scanning(false);
                 ui.set_library_status(summary.into());
@@ -347,7 +328,11 @@ impl Drop for BackgroundScan {
     }
 }
 
-fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, LibraryError> {
+fn scan_folders(
+    cancel: &AtomicBool,
+    lang: Lang,
+    say: &dyn Fn(String),
+) -> Result<String, LibraryError> {
     let mut library = open_collection()?;
     let (mut read, mut removed, mut problems) = (0, 0, Vec::new());
     for folder in library.folders()? {
@@ -357,7 +342,7 @@ fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, Lib
         };
         let result = scan.run(&mut library, |progress| {
             if progress.total > 0 {
-                say(format!("liest {} / {}", progress.done, progress.total));
+                say(lang.scan_progress(progress.done, progress.total));
             }
         });
         match result {
@@ -365,9 +350,8 @@ fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, Lib
                 read += report.read;
                 removed += report.removed;
                 if let Some(first) = report.problems.first() {
-                    let count = report.problem_count;
-                    let (path, message) = (first.path.display(), &first.message);
-                    problems.push(format!("{count} Probleme, zuerst {path}: {message}"));
+                    let first = format!("{}: {}", first.path.display(), first.message);
+                    problems.push(lang.scan_problems(report.problem_count, &first));
                 }
             }
             // One missing folder does not keep the others from being read.
@@ -379,7 +363,7 @@ fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, Lib
     }
     let mut summary = match (read, removed) {
         (0, 0) => String::new(),
-        _ => format!("{read} gelesen, {removed} entfernt"),
+        _ => lang.scan_result(read, removed),
     };
     for problem in problems {
         if !summary.is_empty() {
@@ -390,11 +374,23 @@ fn scan_folders(cancel: &AtomicBool, say: &dyn Fn(String)) -> Result<String, Lib
     Ok(summary)
 }
 
+/// The language of the window. Slint knows its translations once a window exists.
+pub fn speak(lang: Lang) {
+    if let Err(error) = slint::select_bundled_translation(lang.code()) {
+        eprintln!("cannot switch the language: {error}");
+    }
+}
+
 pub fn run_gui() -> ExitCode {
+    // Links the window to its desktop entry, for the icon and the name.
+    if let Err(error) = slint::set_xdg_app_id(APP_ID) {
+        eprintln!("cannot set the application id: {error}");
+    }
+    let lang = Lang::from_env();
     let library = match locate_collection().and_then(|file| Library::open(&file)) {
         Ok(library) => library,
         Err(error) => {
-            eprintln!("Sammlung konnte nicht geöffnet werden: {error}");
+            eprintln!("cannot open the collection: {error}");
             return ExitCode::from(1);
         }
     };
@@ -402,28 +398,30 @@ pub fn run_gui() -> ExitCode {
     let player = match Player::new(Output::System, sender) {
         Ok(player) => player,
         Err(error) => {
-            eprintln!("Wiedergabe konnte nicht gestartet werden: {error}");
+            eprintln!("cannot start playback: {error}");
             return ExitCode::from(1);
         }
     };
     let ui = match MainWindow::new() {
         Ok(ui) => ui,
         Err(error) => {
-            eprintln!("Fenster konnte nicht geöffnet werden: {error}");
+            eprintln!("cannot open the window: {error}");
             return ExitCode::from(1);
         }
     };
+    speak(lang);
     let events = forward_events(&ui, events);
     let (covers, cover_inbox) = cover_loader(&ui);
     let settings = Settings::load();
     ui.set_follow_room(settings.follows_room());
     let room = room_watch(&ui, settings.follows_room());
     let app = Rc::new(RefCell::new(App {
+        lang,
         library,
         catalog: Rc::default(),
         shown: Rc::default(),
         query: String::new(),
-        controller: Controller::new(player),
+        controller: Controller::new(player, lang),
         events,
         quiet_polls: 0,
         scan: None,
@@ -434,7 +432,7 @@ pub fn run_gui() -> ExitCode {
         room,
     }));
     if let Err(error) = app.borrow_mut().reload(&ui) {
-        eprintln!("Sammlung konnte nicht gelesen werden: {error}");
+        eprintln!("cannot read the collection: {error}");
         return ExitCode::from(1);
     }
     connect(&ui, &app);
@@ -458,7 +456,7 @@ pub fn run_gui() -> ExitCode {
     // The callbacks keep `app` alive, so the scan is stopped here by hand.
     app.borrow_mut().scan = None;
     if let Err(error) = result {
-        eprintln!("Das Fenster wurde unerwartet geschlossen: {error}");
+        eprintln!("the window closed unexpectedly: {error}");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
@@ -610,7 +608,7 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
             app.room
                 .follow(if follow { Follow::On } else { Follow::Off });
             if let Err(error) = app.settings.set_follows_room(follow) {
-                ui.set_library_status(format!("Einstellung nicht gespeichert: {error}").into());
+                ui.set_library_status(app.lang.setting_not_saved(&error.to_string()).into());
             }
         }
     });
@@ -673,18 +671,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_desktop_entry_and_the_icon_carry_the_application_id() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging");
+        assert!(folder.join(format!("{APP_ID}.svg")).is_file());
+        let entry = std::fs::read_to_string(folder.join(format!("{APP_ID}.desktop"))).unwrap();
+        for line in [format!("Icon={APP_ID}"), format!("StartupWMClass={APP_ID}")] {
+            assert!(entry.lines().any(|found| found == line), "{line}");
+        }
+    }
+
+    #[test]
     fn the_clock_adds_hours_only_when_needed() {
         assert_eq!(clock(Nanoseconds::from_secs(0)), "0:00");
         assert_eq!(clock(Nanoseconds::from_secs(65)), "1:05");
         assert_eq!(clock(Nanoseconds::from_secs(3_605)), "1:00:05");
-    }
-
-    #[test]
-    fn the_count_names_both_numbers_only_when_filtered() {
-        assert_eq!(count_text(0, 0), "");
-        assert_eq!(count_text(1, 1), "1 Stück");
-        assert_eq!(count_text(11_515, 11_515), "11.515 Stücke");
-        assert_eq!(count_text(0, 1_234_567), "0 von 1.234.567 Stücken");
     }
 
     #[test]

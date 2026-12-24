@@ -12,7 +12,7 @@ export component MainWindow inherits Window {
     preferred-height: 760px;
     min-width: 560px;
     min-height: 420px;
-    title: "Player";
+    title: "Rellura";
     background: Theme.canvas;
     default-font-family: Theme.text-font;
 
@@ -157,7 +157,7 @@ export component MainWindow inherits Window {
                 }
                 if search.text == "": Text {
                     x: 42px;
-                    text: "Suchen";
+                    text: @tr("Search");
                     color: Theme.faint;
                     font-size: 14px;
                 }
@@ -173,7 +173,7 @@ export component MainWindow inherits Window {
                     selection-foreground-color: Theme.on-accent;
                     text-cursor-width: 1.5px;
                     accessible-role: text-input;
-                    accessible-label: "Suchen";
+                    accessible-label: @tr("Search");
                     edited => {
                         root.selected = 0;
                         root.filter-edited(self.text);
@@ -205,7 +205,7 @@ export component MainWindow inherits Window {
             }
             IconButton {
                 icon: @image-url("icons/refresh.svg");
-                label: "Aktualisieren";
+                label: @tr("Update");
                 enabled: !root.scanning;
                 clicked => {
                     root.rescan();
@@ -213,7 +213,7 @@ export component MainWindow inherits Window {
             }
             IconButton {
                 icon: @image-url("icons/settings.svg");
-                label: "Einstellungen";
+                label: @tr("Settings");
                 clicked => {
                     root.settings-open = true;
                     root.focus-list();
@@ -221,7 +221,7 @@ export component MainWindow inherits Window {
             }
             IconButton {
                 icon: @image-url("icons/help.svg");
-                label: "Tastenkürzel";
+                label: @tr("Keyboard shortcuts");
                 clicked => {
                     root.help-open = true;
                     root.focus-list();
@@ -243,7 +243,7 @@ export component MainWindow inherits Window {
         list-keys := FocusScope {
             vertical-stretch: 1;
             accessible-role: list;
-            accessible-label: "Stücke";
+            accessible-label: @tr("Tracks");
             accessible-item-count: root.tracks.length;
             // The rows are drawn, not focused, so the list speaks the selection.
             accessible-value: root.tracks.length == 0 ? "" : root.tracks[root.selected].title + ", " + root.tracks[root.selected].artist;
@@ -306,7 +306,7 @@ export component MainWindow inherits Window {
                     current: index == root.current-row;
                     playing: root.playing;
                     accessible-role: list-item;
-                    accessible-label: track.title + ", " + track.artist + (index == root.current-row ? ", aktuelles Stück" : "");
+                    accessible-label: track.title + ", " + track.artist + (index == root.current-row ? @tr(", current track") : "");
                     accessible-item-index: index;
                     accessible-item-selectable: true;
                     accessible-item-selected: index == root.selected;
@@ -325,8 +325,8 @@ export component MainWindow inherits Window {
                 width: 100%;
                 height: 100%;
                 icon: root.collection-empty ? @image-url("icons/music.svg") : @image-url("icons/search.svg");
-                headline: root.collection-empty ? "Noch keine Musik" : "Nichts gefunden";
-                hint: root.collection-empty ? "Füge einen Ordner hinzu:  player scan ~/Musik" : "Kein Titel, Künstler oder Album passt zu „" + root.query + "“.";
+                headline: root.collection-empty ? @tr("No music yet") : @tr("Nothing found");
+                hint: root.collection-empty ? @tr("Add a folder:  rellura scan ~/Music") : @tr("No title, artist, or album matches “{}”.", root.query);
             }
         }
     }
@@ -372,7 +372,7 @@ export component MainWindow inherits Window {
             height: 32px;
         }
         Text {
-            text: root.has-track ? root.now-title : "Nichts spielt";
+            text: root.has-track ? root.now-title : @tr("Nothing is playing");
             color: Theme.ink;
             font-family: Theme.title-font;
             font-size: root.panel-width > 560px ? 32px : 26px;
@@ -387,7 +387,7 @@ export component MainWindow inherits Window {
             height: 10px;
         }
         Text {
-            text: root.has-track ? root.now-artist : "Wähle ein Stück und drücke Enter";
+            text: root.has-track ? root.now-artist : @tr("Pick a track and press Enter");
             color: Theme.soft;
             font-size: 16px;
             font-weight: 500;
@@ -443,7 +443,7 @@ export component MainWindow inherits Window {
         width: root.width;
         compact: root.compact;
         art: root.upper-shown ? root.upper-art : root.lower-art;
-        title: root.has-track ? root.now-title : "Nichts spielt";
+        title: root.has-track ? root.now-title : @tr("Nothing is playing");
         artist: root.now-artist;
         playing: root.playing;
         seekable: root.seekable;
@@ -489,20 +489,20 @@ export component MainWindow inherits Window {
                 padding: 24px;
                 spacing: 12px;
                 Text {
-                    text: "Tastenkürzel";
+                    text: @tr("Keyboard shortcuts");
                     color: Theme.ink;
                     font-size: 17px;
                     font-weight: 600;
                 }
                 for entry in [
-                    { key: "/", text: "Suchen" },
-                    { key: "↑  ↓", text: "Auswählen" },
-                    { key: "Enter", text: "Auswahl spielen" },
-                    { key: "Leertaste", text: "Pause und weiter" },
-                    { key: "n   p", text: "Nächster, vorheriger" },
-                    { key: "←  →", text: "10 Sekunden springen" },
-                    { key: ",", text: "Einstellungen" },
-                    { key: "Esc", text: "Zurück zur Liste" },
+                    { key: "/", text: @tr("Search") },
+                    { key: "↑  ↓", text: @tr("Select") },
+                    { key: "Enter", text: @tr("Play the selection") },
+                    { key: @tr("Space"), text: @tr("Pause and resume") },
+                    { key: "n   p", text: @tr("Next, previous") },
+                    { key: "←  →", text: @tr("Jump 10 seconds") },
+                    { key: ",", text: @tr("Settings") },
+                    { key: "Esc", text: @tr("Back to the list") },
                 ]: HorizontalLayout {
                     Text {
                         text: entry.text;
@@ -543,13 +543,13 @@ export component MainWindow inherits Window {
                 padding: 24px;
                 spacing: 12px;
                 Text {
-                    text: "Einstellungen";
+                    text: @tr("Settings");
                     color: Theme.ink;
                     font-size: 17px;
                     font-weight: 600;
                 }
                 Switch {
-                    label: "Kontrast an Umgebungslicht anpassen";
+                    label: @tr("Match contrast to the light in the room");
                     checked: root.follow-room;
                     enabled: root.has-light-sensor;
                     toggled => {
@@ -557,7 +557,7 @@ export component MainWindow inherits Window {
                     }
                 }
                 Text {
-                    text: root.has-light-sensor ? "In hellen Räumen werden Schrift und Flächen deutlicher, in dunklen sanfter. Die Bildschirmhelligkeit bleibt unverändert." : "Dieser Computer meldet keinen Lichtsensor. Der Player zeigt sein normales Aussehen.";
+                    text: root.has-light-sensor ? @tr("Text and surfaces get clearer in a bright room and softer in a dark one. The screen brightness stays as it is.") : @tr("This computer reports no light sensor. The player keeps its normal look.");
                     color: Theme.soft;
                     font-size: 12px;
                     wrap: word-wrap;

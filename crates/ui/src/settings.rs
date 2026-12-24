@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #![forbid(unsafe_code)]
-//! Choices of the user, in `$XDG_CONFIG_HOME/strawberry-rs/settings.json`.
+//! Choices of the user, in `$XDG_CONFIG_HOME/rellura/settings.json`.
 
 use std::fs;
 use std::io::{Error, ErrorKind};
@@ -22,15 +22,14 @@ impl Settings {
     /// too, and is reported, because the player should start anyway.
     #[must_use]
     pub fn load() -> Self {
-        let file = crate::location::xdg_file("XDG_CONFIG_HOME", ".config", "settings.json");
-        Self::from_file(file)
+        Self::from_file(crate::location::locate_settings())
     }
 
     fn from_file(file: Option<PathBuf>) -> Self {
         let values = match file.as_deref().map(read) {
             Some(Ok(values)) => values,
             Some(Err(error)) if error.kind() != ErrorKind::NotFound => {
-                eprintln!("Einstellungen nicht lesbar, es gelten die üblichen: {error}");
+                eprintln!("settings are not readable, using the defaults: {error}");
                 Map::new()
             }
             _ => Map::new(),

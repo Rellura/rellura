@@ -113,11 +113,8 @@ mod tests {
     }
 
     fn dir() -> PathBuf {
-        let path = std::env::temp_dir().join(format!(
-            "strawberry-rs-m3u-{}-{}",
-            std::process::id(),
-            unique()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("rellura-m3u-{}-{}", std::process::id(), unique()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir_all(&path).unwrap();
         path

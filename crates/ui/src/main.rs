@@ -8,26 +8,41 @@ use std::sync::mpsc::channel;
 
 use player_engine_gst::{Output, Player};
 use player_library::{read_tags, Library, LibraryError, Scan, ScanReport};
-use player_ui::{open_collection, run_gui, Controller, ListedTrack};
+use player_ui::{open_collection, run_gui, Controller, Lang, ListedTrack};
+
+const USAGE: &str = "\
+Rellura, a music player
+
+  rellura                        open the window
+  rellura play <file> [file...]  play files without a window
+  rellura scan <folder>          add a folder to the collection, or update it
+  rellura search <folder> <text> update a folder, then search the collection";
 
 fn main() -> ExitCode {
     let mut args = env::args().skip(1);
     let Some(command) = args.next() else {
-        eprintln!("usage: player gui | play <file> [file...] | scan <dir> | search <dir> <query>");
-        return ExitCode::from(2);
+        return run_gui();
     };
     match command.as_str() {
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        "--version" | "-V" => {
+            println!("rellura {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         "play" => {
             let files: Vec<String> = args.collect();
             if files.is_empty() {
-                eprintln!("player play <file> [file...]");
+                eprintln!("usage: rellura play <file> [file...]");
                 return ExitCode::from(2);
             }
             play(&files)
         }
         "scan" => {
             let Some(dir) = args.next() else {
-                eprintln!("player scan <dir>");
+                eprintln!("usage: rellura scan <folder>");
                 return ExitCode::from(2);
             };
             match open_collection().and_then(|mut library| scan(&mut library, &dir)) {
@@ -46,7 +61,7 @@ fn main() -> ExitCode {
         }
         "search" => {
             let Some(dir) = args.next() else {
-                eprintln!("player search <dir> <query>");
+                eprintln!("usage: rellura search <folder> <text>");
                 return ExitCode::from(2);
             };
             let query = args.collect::<Vec<_>>().join(" ");
@@ -65,7 +80,7 @@ fn main() -> ExitCode {
         }
         "gui" | "show" => run_gui(),
         _ => {
-            eprintln!("unknown command {command}");
+            eprintln!("unknown command {command}\n\n{USAGE}");
             ExitCode::from(2)
         }
     }
@@ -113,7 +128,7 @@ fn play(files: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mut controller = Controller::new(player);
+    let mut controller = Controller::new(player, Lang::from_env());
     controller.play_list(tracks, 0);
     // A refused request sends no event, so waiting for one would never end.
     if let Some(problem) = controller.take_problem() {

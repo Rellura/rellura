@@ -2,3 +2,4 @@
 /.pkg
 /collection.db
 **/*.rs.bk
+/.claude/
