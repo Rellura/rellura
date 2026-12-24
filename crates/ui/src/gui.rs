@@ -382,10 +382,6 @@ pub fn speak(lang: Lang) {
 }
 
 pub fn run_gui() -> ExitCode {
-    // Links the window to its desktop entry, for the icon and the name.
-    if let Err(error) = slint::set_xdg_app_id(APP_ID) {
-        eprintln!("cannot set the application id: {error}");
-    }
     let lang = Lang::from_env();
     let library = match locate_collection().and_then(|file| Library::open(&file)) {
         Ok(library) => library,
@@ -409,6 +405,11 @@ pub fn run_gui() -> ExitCode {
             return ExitCode::from(1);
         }
     };
+    // Links the window to its desktop entry, for the icon and the name.
+    // Slint takes it only once a window exists, and uses it when that is shown.
+    if let Err(error) = slint::set_xdg_app_id(APP_ID) {
+        eprintln!("cannot set the application id: {error}");
+    }
     speak(lang);
     let events = forward_events(&ui, events);
     let (covers, cover_inbox) = cover_loader(&ui);
