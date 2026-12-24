@@ -1,0 +1,60 @@
+# Building and checking
+
+## Packages
+
+Rust 1.92 or newer, a C compiler, and the development files of GStreamer and
+fontconfig.
+
+| | Fedora |
+|---|---|
+| Build | `cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel fontconfig-devel` |
+| Play | `gstreamer1-plugins-good` |
+
+Other distributions have the same libraries under other names. They are not
+tested yet. `sh scripts/check-build-deps.sh` says whether GStreamer is found.
+
+Which formats play depends on the GStreamer plugins on your system. A file that
+cannot be played is named and skipped.
+
+Without the fontconfig development files, `sh scripts/setup-fontconfig-shim.sh`
+writes a small replacement to `.pkg/`.
+
+## Build
+
+```sh
+cargo run -p player-ui            # build and open the window
+sh scripts/install.sh             # release build into ~/.local
+PREFIX=/usr DESTDIR=/tmp/package sh scripts/install.sh   # for packagers
+```
+
+## Check
+
+```sh
+sh scripts/check.sh              # format, lints, tests, licenses
+sh scripts/test-output-loss.sh   # unplugs outputs on a private sound server
+sh scripts/soak.sh 120 30        # two hours of 30-second tracks, silent
+```
+
+`check.sh` needs `cargo-deny`. The other two need PipeWire, WirePlumber, and
+`pactl`. They start their own sound server: nothing is audible, and your audio
+setup is not touched. `check.sh` does not run them.
+
+A test that fails now and then is a finding. Look for the cause.
+
+`GST_DEBUG=player-outputs:5 rellura` shows every change of the audio devices.
+
+## Pictures of the window
+
+```sh
+cargo run -p player-ui --example look -- target/look en
+```
+
+draws the window in every state, with invented music. `de` does it in German.
+The picture in the README is `1-cover.png`.
+
+## Translations
+
+The window is written in English in `crates/ui/ui/*.slint`. Translations are in
+`crates/ui/lang/<code>/LC_MESSAGES/player-ui.po`. The few words that come from
+Rust are in `crates/ui/src/text.rs`, which also picks the language. A test fails
+when a German text is missing.

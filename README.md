@@ -1,84 +1,70 @@
-# strawberry-rs
+# Rellura
 
-Desktop player beside Strawberry. GPL-3.0-or-later. Decode stays in GStreamer.
-This tree holds the playback contracts the window is not allowed to outrun.
+A quiet, dark music player for the files on your disk. For Linux.
 
-## Build requirements
+![The Rellura window: a list of tracks on the left, a large cover on the right](docs/images/window.png)
 
-The GStreamer runtime is not enough to link the engine.
+- **No gaps.** The next track is handed over before the current one ends. Live
+  albums and mixes play as they were recorded.
+- **No surprises on the speakers.** When USB or Bluetooth headphones go away,
+  playback pauses. It resumes when they return. An analog jack is not noticed yet.
+- **Fast.** The window lists a large collection and searches it as you type.
+- **Keyboard first.** Press `?` for all keys.
+- **Your files stay as they are.** Rellura reads music and never writes to it.
 
-- `gstreamer1-devel`
-- `gstreamer1-plugins-base-devel`
+English and German, following the language of your desktop.
 
-Check them with `scripts/check-build-deps.sh`. The contracts in `player-core`
-and `player-playlist` build without those packages. The engine and the window
-do not. Slint needs fontconfig; without `fontconfig-devel`, run
-`scripts/setup-fontconfig-shim.sh` once.
+## Status
 
-## What is gated
+Early. It plays, searches, and updates a collection. Playlists, media keys, and
+ready-made packages are missing, see the [roadmap](ROADMAP.md).
 
-`player-core::ui_gate_open` opens after the everyday route scenarios. A two-hour
-soak on one sink does not open it.
+## Install
 
-`NativeExclusive` holds when the sink caps equal the source caps and the graph
-has no resampler, volume, equalizer, or ReplayGain element.
-
-A route that forces `NativeExclusive` down to `Adaptive` puts the word `System`
-on the Now Playing line.
-
-`cargo deny` covers the Cargo graph. The engine records the host GStreamer
-plugin that decoded the file. That plugin is outside Cargo.
-
-`player-playlist` loads a queue from `#EXTINF`, relative paths, and comments.
-Nested playlists and character-set detection stay a later compatibility target.
-
-## Decisions
-
-- `docs/adr/0002-engine-port.md`
-- `docs/adr/0003-output-profiles.md`
-- `docs/adr/0004-toolkit.md`
-
-## Run
+There are no packages yet, so build it from source. On Fedora:
 
 ```sh
-player play track.flac
-player play track.flac next.flac
-player scan ~/Music
-player search ~/Music Artist
-player gui
+sudo dnf install cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel \
+  gstreamer1-plugins-good fontconfig-devel
+sh scripts/install.sh
 ```
 
-Playback runs in process on `playbin3` and the system sink (`Adaptive`). The
-next track is handed over before the current one ends, so tracks join without a
-gap. A file that cannot be played is named and skipped.
+Run this in a copy of this repository. It installs into `~/.local`, for you
+only. Rust 1.92 or newer is needed. For other systems and codecs see
+[docs/BUILDING.md](docs/BUILDING.md).
 
-`gui` opens the Slint window and updates every scanned folder in the background.
-The collection is `$XDG_DATA_HOME/strawberry-rs/collection.db`, by default below
-`~/.local/share`. On first use a `collection.db` in the current directory is
-copied there and left as it is. An upgrade writes a backup next to the file first.
-
-The window is always dark, see `docs/adr/0005-dark-only.md`. Covers come from the
-tags or from `cover`, `folder`, `front`, or `album` (`.jpg`, `.png`) next to the
-file. Titles like `01|Artist - Title` are split for the screen only.
-
-With a light sensor (`iio-sensor-proxy`), text and surfaces get clearer in a
-bright room and softer in a dark one. `,` opens the settings to turn this off.
-The choice is kept in `$XDG_CONFIG_HOME/strawberry-rs/settings.json`, by default
-below `~/.config`.
-
-Playback pauses when the music leaves USB or Bluetooth headphones, also when you
-switch the output in the system settings. Space continues on the new output. If
-an output misbehaves, `GST_DEBUG=player-outputs:5` shows every device change.
-
-The list only builds the visible rows. Enter plays the selected track
-and queues the rows below it. Searching afterwards does not change the queue.
-Space pauses, `n` and `p` change the track, left and right seek ten seconds,
-`/` focuses search, `?` shows all keys.
-
-## Check
+## Use
 
 ```sh
-sh scripts/check.sh
-sh scripts/test-output-loss.sh   # unplugs outputs on a private sound server
-sh scripts/soak.sh 120 30        # two hours of 30-second tracks, silent
+rellura scan ~/Music   # add a folder, once
+rellura                # open the window
 ```
+
+The window looks for new and changed files each time it opens. Enter plays the
+selected track and queues the ones below it. `rellura help` lists the commands
+for the terminal.
+
+The collection is kept in `~/.local/share/rellura`, the settings in
+`~/.config/rellura`.
+
+## Where it comes from
+
+Rellura is a player of its own, written in Rust with
+[Slint](https://slint.dev) and [GStreamer](https://gstreamer.freedesktop.org).
+It is not a version of [Strawberry](https://www.strawberrymusicplayer.org) and
+not connected to it. A few rules follow Strawberry's code, such as how M3U
+playlists are read. Those files name its authors.
+
+## Made with AI
+
+Most of the code, tests, and documentation was written with Claude, an AI model
+by Anthropic, under the direction of the maintainer, who decides what goes in.
+Commits made this way carry a `Co-Authored-By` line.
+
+## License
+
+[GPL-3.0-or-later](COPYING). Slint is used under GPL version 3, so a built
+program is distributed under version 3. The Inter font is under the
+[SIL Open Font License](crates/ui/ui/fonts/OFL.txt).
+
+Found a security problem? See [SECURITY.md](SECURITY.md).

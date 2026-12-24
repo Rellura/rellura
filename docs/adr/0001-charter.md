@@ -1,7 +1,7 @@
 # ADR 0001 — Charter
 
-`strawberry-rs` is a GPL-3.0-or-later desktop player beside the C++ tree. It is
-not a port of `Song`, the streaming clients, or a video player.
+Rellura, called `strawberry-rs` at first, is a GPL-3.0-or-later desktop player.
+It is not a port of `Song`, the streaming clients, or a video player.
 
 ## Goals
 
@@ -15,6 +15,8 @@ not a port of `Song`, the streaming clients, or a video player.
   honors reduced motion.
 
 ## Frozen until those goals hold in daily use
+
+Replaced by ADR 0006.
 
 Video, Spotify, Tidal, Qobuz, Subsonic, Jellyfin, Plex, MTP, iPod, Discord,
 lyrics, scrobbling, transcoding, CD, and radio.
