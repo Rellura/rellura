@@ -13,11 +13,8 @@ GitHub repository and CI. Once issues exist there, they replace this file.
 - Application id: `io.github.rellura.Rellura`. The account part stays lower case,
   as in a domain. The id is in `packaging/`, `scripts/install.sh`, and `gui.rs`.
 
-## Before the first push, for the maintainer
-
-- Search the name in TMview and DPMAregister, classes 9, 41, and 42.
-- Grant the company the rights to use the code, in writing.
-- Read the "Made with AI" section in the README: it speaks for you.
+- The maintainer found no entry for the name in TMview and DPMAregister, and has
+  read the README.
 
 ## Open
 

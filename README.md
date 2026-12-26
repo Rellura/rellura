@@ -64,8 +64,12 @@ Rellura is a project of DB-RAG UG (haftungsbeschränkt), a company in Germany.
 ## Made with AI
 
 Most of the code, tests, and documentation was written with Claude, an AI model
-by Anthropic, under the direction of the maintainer, who decides what goes in.
-Commits made this way carry a `Co-Authored-By` line.
+by Anthropic, under the direction of the maintainer, who decides what goes in.  
+All commits made this way have to carry a `Co-Authored-By` line.
+
+## Contribute
+
+Reports and changes are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
