@@ -17,8 +17,6 @@ GitHub repository and CI. Once issues exist there, they replace this file.
 
 - Search the name in TMview and DPMAregister, classes 9, 41, and 42.
 - Grant the company the rights to use the code, in writing.
-- Replace the private e-mail address in the history with the noreply address.
-  Rewriting history needs a clear yes.
 - Read the "Made with AI" section in the README: it speaks for you.
 
 ## Open
