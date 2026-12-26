@@ -367,7 +367,10 @@ fn reading_goes_on_while_another_connection_writes() {
     assert!(begin.elapsed() < Duration::from_secs(1));
 }
 
+// Why: a debug build is about seven times slower, and over the limit as soon as the
+// computer is busy. Only the speed of the build that people use matters.
 #[test]
+#[cfg_attr(debug_assertions, ignore = "a speed test, needs --release")]
 fn fifty_thousand_tracks_filter_within_a_few_frames() {
     let dir = Dir::new("large");
     let file = dir.path("collection.db");
