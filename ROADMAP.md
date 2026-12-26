@@ -12,7 +12,7 @@ In this order. There are no dates.
 Later: albums, ReplayGain, less motion on request, then bit-perfect output with
 a test that proves it.
 
-## Not planned
+## Not planned for now
 
 Windows, macOS, Android, video, and an own package repository. The reasons are
 in [docs/adr/0006-scope.md](docs/adr/0006-scope.md).
