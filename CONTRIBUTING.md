@@ -46,13 +46,44 @@ AI tools are welcome, and much of Rellura was written with one. The rules:
 - Commits made with AI carry a `Co-Authored-By` line that names the tool.
 - Write issues and answers in the review yourself. Translation tools are fine.
 
+## Rellura may be sold
+
+**Please read this before you contribute.** Rellura is a project of DB-RAG UG
+(haftungsbeschränkt). The company may sell ready-made packages, above all for
+Windows, macOS, and Android, in app stores and elsewhere. Your contribution can
+be part of a paid package, and you are not paid for it.
+
+- The source code stays public under the GPL. Anyone may build, change, and
+  share it for free.
+- The plan is to offer the packages for free on GitHub. The stores are for
+  people who want an easy installation and updates. There may be a free version
+  in the stores too.
+
 ## License and sign-off
 
-Your contribution is licensed under [GPL-3.0-or-later](COPYING), like the rest.
-You keep your copyright, and there is no contributor agreement to sign.
+Your contribution is licensed under [GPL-3.0-or-later](COPYING), like the rest,
+with one additional permission under section 7 of the GPL:
+
+> Everyone may distribute this contribution, alone or as part of Rellura,
+> through app stores, free of charge or for a price, even if the terms of the
+> store add restrictions that the GPL does not allow. The condition is that the
+> complete source code of the distributed version is publicly available under
+> the GPL.
+
+Some stores set such terms, and without this permission the GPL could keep
+Rellura out of them. It is given to everyone, not only to the company.
+
+You keep your copyright, and there is no separate agreement to sign.
 
 Every commit needs a `Signed-off-by` line, which `git commit -s` adds. With it
-you confirm the [Developer Certificate of Origin](https://developercertificate.org):
-you wrote the change, or have the right to pass it on under this license.
+you confirm two things:
+
+- the [Developer Certificate of Origin](https://developercertificate.org): you
+  wrote the change, or have the right to pass it on under this license;
+- you give the additional permission above, and know that Rellura may be sold.
+
+If you add code by someone else, name its source and license in the pull
+request. That person has not given the additional permission.
+
 The name and e-mail address in it become public. GitHub's noreply address is
 fine.
