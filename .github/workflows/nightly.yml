@@ -1,0 +1,57 @@
+# Builds and tests on other distributions. Watched, not required. Debian has an
+# older GStreamer, and noticing lost outputs depends on its version.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: ${{ matrix.system }}
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Debian's own Rust is too old, so rustup brings the current one.
+          - system: Debian 13
+            image: docker.io/library/debian:13
+            install: >-
+              apt-get -qq update && apt-get -qq -y install --no-install-recommends
+              ca-certificates git gcc libc6-dev pkg-config rustup
+              libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+              gstreamer1.0-plugins-good libfontconfig-dev
+              && rustup default stable
+          # Ubuntu's is too old as well. This run uses the oldest Rust that the
+          # README promises, `rust-version` in Cargo.toml.
+          - system: Ubuntu 26.04
+            image: docker.io/library/ubuntu:26.04
+            install: >-
+              apt-get -qq update && apt-get -qq -y install --no-install-recommends
+              ca-certificates git gcc libc6-dev pkg-config rustup
+              libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
+              gstreamer1.0-plugins-good libfontconfig-dev
+              && rustup default 1.96
+          # Why latest: Arch has no numbered releases.
+          - system: Arch
+            image: docker.io/library/archlinux:latest # zizmor: ignore[unpinned-images]
+            install: >-
+              pacman -Syu --noconfirm --needed
+              git gcc pkgconf rust gst-plugins-base gst-plugins-good fontconfig
+    steps:
+      - name: Install packages
+        run: ${{ matrix.install }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and test
+        run: |
+          sh scripts/check-build-deps.sh
+          CARGO_HOME="$PWD/target/cargo-home" cargo test --workspace --locked

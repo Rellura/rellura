@@ -1,0 +1,32 @@
+# Unplugs outputs on a private sound server. Watched, not required yet: these
+# tests depend on timing. They become required after 20 green runs out of 20 on
+# the same commit. A red run is a finding, so look for the cause.
+name: Audio
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  output-loss:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 20
+    steps:
+      - name: Install packages
+        run: >-
+          dnf -y -q install --setopt=install_weak_deps=False
+          git cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel
+          gstreamer1-plugins-good dbus-daemon
+          pipewire wireplumber pipewire-pulseaudio pulseaudio-utils
+          pipewire-utils pipewire-gstreamer
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Headphones go away while music plays
+        run: CARGO_HOME="$PWD/target/cargo-home" sh scripts/test-output-loss.sh

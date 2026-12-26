@@ -1,0 +1,59 @@
+# The checks a pull request has to pass. scripts/check.sh is the same on your
+# own computer.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: registry.fedoraproject.org/fedora:45
+    timeout-minutes: 30
+    steps:
+      - name: Install packages
+        run: >-
+          dnf -y -q install --setopt=install_weak_deps=False
+          git cargo clippy rustfmt cargo-deny ShellCheck gcc
+          gstreamer1-devel gstreamer1-plugins-base-devel
+          gstreamer1-plugins-good fontconfig-devel
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/cargo-home/registry
+            target/debug
+          key: check-fedora45-${{ hashFiles('Cargo.lock') }}
+      - name: Scripts
+        run: |
+          shellcheck scripts/*.sh
+          sh scripts/test-check-signoff.sh
+      - name: Format, lints, tests, licenses
+        run: CARGO_HOME="$PWD/target/cargo-home" sh scripts/check.sh
+
+  signoff:
+    # Dependabot cannot agree to anything. Its changes are version numbers.
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Every commit is signed off by its author
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: sh scripts/check-signoff.sh "$BASE" "$HEAD"
