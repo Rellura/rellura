@@ -6,4 +6,4 @@ members = ["crates/core", "crates/engine-gst", "crates/library", "crates/playlis
 edition = "2021"
 license = "GPL-3.0-or-later"
 publish = false
-rust-version = "1.92"
+rust-version = "1.96"

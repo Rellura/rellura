@@ -2,16 +2,21 @@
 
 ## Packages
 
-Rust 1.92 or newer, a C compiler, and the development files of GStreamer and
+Rust 1.96 or newer, a C compiler, and the development files of GStreamer and
 fontconfig.
 
 | | Fedora |
 |---|---|
 | Build | `cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel fontconfig-devel` |
-| Play | `gstreamer1-plugins-good` |
+| Play | `gstreamer1-plugins-good pipewire-gstreamer` |
 
-Other distributions have the same libraries under other names. They are not
-tested yet. `sh scripts/check-build-deps.sh` says whether GStreamer is found.
+`pipewire-gstreamer` is how Rellura notices that headphones are back. Without it,
+music still pauses when they go away, but does not resume by itself.
+
+Other distributions have the same libraries under other names. For Debian 13,
+Ubuntu 26.04, and Arch they are listed in `.github/workflows/nightly.yml`. There
+the build and the tests are checked, not yet the sound on real devices.
+`sh scripts/check-build-deps.sh` says whether GStreamer is found.
 
 Which formats play depends on the GStreamer plugins on your system. A file that
 cannot be played is named and skipped.
@@ -40,6 +45,14 @@ sh scripts/soak.sh 120 30        # two hours of 30-second tracks, silent
 setup is not touched. `check.sh` does not run them.
 
 A test that fails now and then is a finding. Look for the cause.
+
+On GitHub, `.github/workflows` runs the same scripts:
+
+| Workflow | Runs | Required |
+|---|---|---|
+| `ci.yml` | `check.sh` on Fedora, script lints, sign-off of every commit | yes |
+| `audio.yml` | `test-output-loss.sh` | not yet: after 20 green runs out of 20 on one commit |
+| `nightly.yml` | build and tests on Debian, Ubuntu, and Arch | no |
 
 `GST_DEBUG=player-outputs:5 rellura` shows every change of the audio devices.
 

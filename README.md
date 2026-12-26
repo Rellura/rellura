@@ -27,12 +27,12 @@ There are no packages yet, so build it from source. On Fedora:
 
 ```sh
 sudo dnf install cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel \
-  gstreamer1-plugins-good fontconfig-devel
+  gstreamer1-plugins-good pipewire-gstreamer fontconfig-devel
 sh scripts/install.sh
 ```
 
 Run this in a copy of this repository. It installs into `~/.local`, for you
-only. Rust 1.92 or newer is needed. For other systems and codecs see
+only. Rust 1.96 or newer is needed. For other systems and codecs see
 [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Use
