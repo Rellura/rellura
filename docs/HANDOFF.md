@@ -7,6 +7,7 @@ GitHub repository and CI. Once issues exist there, they replace this file.
 ## Decided
 
 - Name: Rellura. Only a dark design. Titles are tidied on screen only.
+- Publisher: DB-RAG UG (haftungsbeschränkt).
 - Assumed, easy to change until the first push: application id
   `io.github.rellura.Rellura`. It needs a GitHub account or organisation called
   `rellura`. The id is in `packaging/`, `scripts/install.sh`, and `gui.rs`.
@@ -15,6 +16,7 @@ GitHub repository and CI. Once issues exist there, they replace this file.
 
 - Search the name in TMview and DPMAregister, classes 9, 41, and 42.
 - Reserve the GitHub name.
+- Grant the company the rights to use the code, in writing.
 - Replace the private e-mail address in the history with the noreply address.
   Rewriting history needs a clear yes.
 - Read the "Made with AI" section in the README: it speaks for you.

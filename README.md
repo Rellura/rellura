@@ -57,6 +57,10 @@ It is not a version of [Strawberry](https://www.strawberrymusicplayer.org) and
 not connected to it. A few rules follow Strawberry's code, such as how M3U
 playlists are read. Those files name its authors.
 
+## Who publishes it
+
+Rellura is a project of DB-RAG UG (haftungsbeschränkt), a company in Germany.
+
 ## Made with AI
 
 Most of the code, tests, and documentation was written with Claude, an AI model
