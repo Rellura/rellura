@@ -295,6 +295,14 @@ fn open(path: &Path, mut options: ParseOptions) -> Result<TaggedFile, String> {
         .map_err(|error| error.to_string())
 }
 
+/// The four digits at the start, whatever follows: `1983-5`, `1983 (2009)`.
+fn leading_year(date: &str) -> Option<u32> {
+    let year = date.trim_start().get(..4)?;
+    // `parse` alone would accept "+198".
+    let digits = year.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| year.parse().ok())?
+}
+
 fn probe(path: &Path) -> Result<Tag, String> {
     // Some files have good tags and a broken audio header. Without the header
     // only the length and the format stay unknown.
@@ -317,12 +325,16 @@ fn probe(path: &Path) -> Result<Tag, String> {
         result.artist = tag.artist().unwrap_or_default().into_owned();
         result.album = tag.album().unwrap_or_default().into_owned();
         result.album_artist = tag
-            .get_string(&ItemKey::AlbumArtist)
+            .get_string(ItemKey::AlbumArtist)
             .unwrap_or_default()
             .to_owned();
         result.track_number = tag.track();
         result.disc_number = tag.disk();
-        result.year = tag.year();
+        // Not `date()`: it drops the year when the rest is not a standard date.
+        result.year = tag
+            .get_string(ItemKey::Year)
+            .or_else(|| tag.get_string(ItemKey::RecordingDate))
+            .and_then(leading_year);
     }
     Ok(result)
 }
