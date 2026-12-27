@@ -1,10 +1,15 @@
 # Where things stand
 
-26 December 2026, branch `main`, nothing is published. Step 1 of the plan (ready
-for the public) is done. Step 2 (GitHub and CI) is prepared: the workflows exist
-and were replayed in fresh containers, but never ran on GitHub. Next: create the
-repository privately, push `main`, and look at the first run. Once issues exist
-there, they replace this file.
+27 December 2026. Step 1 of the plan (ready for the public) is done. Step 2
+(GitHub and CI) is under way: the repository is at
+<https://github.com/Rellura/rellura>, and the checks and the headphone tests are
+green there. The nightly run on other systems has not run on GitHub yet.
+
+Changes reach `main` only through pull requests. GitHub can enforce this only in
+a public repository, so the protection of `main` is set up right after the
+repository becomes public. Then two pull requests, one with a mistake and one
+without a sign-off, have to show that it works. Once issues exist, they replace
+this file.
 
 ## Decided
 
