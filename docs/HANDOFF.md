@@ -34,3 +34,5 @@ this file.
 - Without `pipewire-gstreamer` the return of headphones is not noticed. Probably
   the PulseAudio source of GStreamer keeps an outdated default. The package is in
   the README. Packages have to require it, and the player could say so.
+
+This line only tests the protection of `main`.
