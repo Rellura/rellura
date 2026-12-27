@@ -8,7 +8,7 @@
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
-use zbus::blocking::{Connection, Proxy};
+use zbus::{block_on, Connection, Proxy};
 
 /// How often the sensor is asked.
 const INTERVAL: Duration = Duration::from_millis(500);
@@ -153,22 +153,26 @@ struct Sensor {
 
 impl Sensor {
     fn connect() -> zbus::Result<Self> {
-        let connection = zbus::blocking::connection::Builder::system()?
-            .method_timeout(TIMEOUT)
-            .build()?;
-        Self::on(&connection)
+        block_on(async {
+            let connection = zbus::connection::Builder::system()
+                .method_timeout(TIMEOUT)
+                .build()
+                .await?;
+            Self::on(&connection).await
+        })
     }
 
-    fn on(connection: &Connection) -> zbus::Result<Self> {
-        let proxy: Proxy<'static> = zbus::blocking::proxy::Builder::new(connection)
-            .destination("net.hadess.SensorProxy")?
-            .path("/net/hadess/SensorProxy")?
-            .interface("net.hadess.SensorProxy")?
+    async fn on(connection: &Connection) -> zbus::Result<Self> {
+        let proxy: Proxy<'static> = zbus::proxy::Builder::new(connection)
+            .destination("net.hadess.SensorProxy")
+            .path("/net/hadess/SensorProxy")
+            .interface("net.hadess.SensorProxy")
             // Every reading asks the service. Signals would arrive far more often.
             .cache_properties(zbus::proxy::CacheProperties::No)
-            .build()?;
-        let has_light: bool = proxy.get_property("HasAmbientLight")?;
-        let unit: String = proxy.get_property("LightLevelUnit")?;
+            .build()
+            .await?;
+        let has_light: bool = proxy.get_property("HasAmbientLight").await?;
+        let unit: String = proxy.get_property("LightLevelUnit").await?;
         // Other units are percentages without a fixed meaning.
         if !has_light || unit != "lux" {
             return Err(zbus::Error::Unsupported);
@@ -185,7 +189,7 @@ impl Sensor {
         tell: &impl Fn(RoomLight),
     ) -> zbus::Result<Option<Follow>> {
         // The sensor only runs while someone claims it.
-        self.proxy.call_method("ClaimLight", &())?;
+        block_on(self.proxy.call_method("ClaimLight", &()))?;
         let result = loop {
             match switch.recv_timeout(INTERVAL) {
                 Ok(Follow::On) => continue,
@@ -193,7 +197,7 @@ impl Sensor {
                 Err(RecvTimeoutError::Disconnected) => break Ok(None),
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            match self.proxy.get_property::<f64>("LightLevel") {
+            match block_on(self.proxy.get_property::<f64>("LightLevel")) {
                 Ok(lux) => {
                     if let Some(level) = adaptation.observe(lux, INTERVAL) {
                         tell(RoomLight::Level(level));
@@ -203,7 +207,7 @@ impl Sensor {
             }
         };
         // The service also notices when we are gone, so a failure does not matter.
-        let _ = self.proxy.call_method("ReleaseLight", &());
+        let _ = block_on(self.proxy.call_method("ReleaseLight", &()));
         result
     }
 }
