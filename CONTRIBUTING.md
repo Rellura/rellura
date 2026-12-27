@@ -1,13 +1,13 @@
 # Contributing
 
 Thank you for helping. Rellura is maintained by one person in their spare time,
-so an answer can take a week.
+so an answer can take a week. The [code of conduct](CODE_OF_CONDUCT.md) applies
+to everyone, and names the address for complaints.
 
-## Report a problem
+## Report a problem or an idea
 
-Open an issue with your version (`rellura --version`), your distribution, what
-you did, what happened, and what you expected. For trouble with sound, name the
-output device and the file format. Please do not attach music you may not share.
+[Open an issue](https://github.com/Rellura/rellura/issues/new/choose). The form
+asks for what is needed. Please do not attach music you may not share.
 
 Security problems are reported privately, see [SECURITY.md](SECURITY.md).
 
