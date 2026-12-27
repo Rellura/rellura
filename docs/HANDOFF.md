@@ -1,14 +1,13 @@
 # Where things stand
 
-27 December 2026. Step 1 of the plan (ready for the public) is done. Of step 2
-(GitHub and CI) only the issues are missing: the open points below move there,
-and then they replace this file. The repository is public at
-<https://github.com/Rellura/rellura>.
+27 December 2026. Steps 1 (ready for the public) and 2 (GitHub and CI) of the
+plan are done. The repository is public at <https://github.com/Rellura/rellura>.
+Next is step 3: contributions and version 0.1.0, see [ROADMAP.md](../ROADMAP.md).
 
 Changes reach `main` only through pull requests with green `check` and `signoff`,
 also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a
-direct push were all refused. The first nightly run on other systems
-was green.
+direct push were all refused. The first nightly run on other systems was
+green.
 
 ## Decided
 
@@ -23,13 +22,6 @@ was green.
 
 ## Open
 
-- Test with real Bluetooth headphones, and look at the contrast in a bright and
-  a dark room.
-- The two-hour run ended with 7 dropouts (555 ms). Repeat it with the laptop
-  kept awake. Until then "without a dropout" in ADR 0001 is not proven.
-- A folder can only be added in the terminal. The window should offer it.
-- Database upgrades only work from version 0 to 1. Playlists need a chain.
-- An M3U that cannot be read, or is not UTF-8, gives an empty list without a word.
-- Without `pipewire-gstreamer` the return of headphones is not noticed. Probably
-  the PulseAudio source of GStreamer keeps an outdated default. The package is in
-  the README. Packages have to require it, and the player could say so.
+See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #11
+and #12 first, and packages need #13. `deny.toml` holds an exception for a
+security advisory that has to go again, see #19.
