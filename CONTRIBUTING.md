@@ -37,6 +37,33 @@ Test with copies of your music. Rellura must never write to music files.
 If a test fails now and then, do not just run it again. Report it, or look for
 the cause.
 
+### From fork to pull request
+
+Fork the repository on GitHub, then:
+
+```sh
+git clone https://github.com/YOUR-NAME/rellura.git
+cd rellura
+git remote add upstream https://github.com/Rellura/rellura.git
+git switch -c fix-selection
+
+# Change the code, then look at what you changed.
+git diff
+sh scripts/check.sh
+
+git add crates/ui/src/gui.rs
+git commit -s -m "fix(ui): keep the selection after a search"
+git push -u origin fix-selection
+```
+
+The `-s` signs the commit off. Please read
+[License and sign-off](#license-and-sign-off) before you use it, because you
+confirm something with it. Git prints a link that opens the pull request.
+
+Two checks must pass before a change can be merged: `check` runs
+`scripts/check.sh`, and `signoff` looks for the sign-off. For your first pull
+request the maintainer has to start them. All your commits are merged as one.
+
 ## Using AI
 
 AI tools are welcome, and much of Rellura was written with one. The rules:
@@ -75,15 +102,68 @@ Rellura out of them. It is given to everyone, not only to the company.
 
 You keep your copyright, and there is no separate agreement to sign.
 
-Every commit needs a `Signed-off-by` line, which `git commit -s` adds. With it
-you confirm two things:
+### What the sign-off means
+
+Every commit needs a line like this at the end of its message:
+
+```
+Signed-off-by: Your Name <you@example.com>
+```
+
+With it you confirm two things:
 
 - the [Developer Certificate of Origin](https://developercertificate.org): you
   wrote the change, or have the right to pass it on under this license;
 - you give the additional permission above, and know that Rellura may be sold.
 
+Why this is needed: you keep the copyright on your change, so Rellura may only
+use it because you allow it. The line records that permission next to the change,
+and there is no contract to sign. The Linux kernel and many other projects do
+the same. Only you can confirm this, so nobody else, and no AI tool, should add
+the line for you.
+
 If you add code by someone else, name its source and license in the pull
 request. That person has not given the additional permission.
 
-The name and e-mail address in it become public. GitHub's noreply address is
-fine.
+### How to sign off
+
+Tell Git once who you are. Both become public with your commits. If you do not
+want to show your address, use the noreply address from your
+[GitHub e-mail settings](https://github.com/settings/emails).
+
+```sh
+git config user.name "Your Name"
+git config user.email "you@example.com"
+```
+
+From then on, `git commit -s` adds the line. The small `-s` is the sign-off. The
+capital `-S` is something else, a cryptographic signature, and is not needed.
+
+If the `signoff` check is red, nothing is lost. You can add the line later.
+
+Only the last commit is missing it:
+
+```sh
+git commit --amend --no-edit -s
+git push --force-with-lease
+```
+
+Several commits on your branch are missing it, and all of them are yours:
+
+```sh
+git fetch upstream
+git rebase --signoff upstream/main
+git push --force-with-lease
+```
+
+The line is there, but the check is still red: its address has to be the same as
+the author's address of the commit. Compare them with `git log -1 --format=full`.
+If the author is wrong, set `user.email` as above, then:
+
+```sh
+git commit --amend --no-edit --reset-author -s
+git push --force-with-lease
+```
+
+In the editor on the GitHub website, type the line yourself, at the end of the
+description of the commit.
