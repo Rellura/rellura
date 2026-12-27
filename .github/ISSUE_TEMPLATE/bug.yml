@@ -1,0 +1,62 @@
+name: Problem
+description: Something does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for the report. One person maintains Rellura, so an answer can take a week.
+
+        Is it a security problem? Please report it [privately](https://github.com/Rellura/rellura/security/advisories/new) instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, step by step, and what Rellura did.
+      placeholder: |
+        1. I searched for an artist and pressed Enter.
+        2. The first track played.
+        3. The next one did not start.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `rellura --version`. If you built it from the source, add the commit.
+      placeholder: rellura 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Distribution and desktop
+      placeholder: Fedora 45, GNOME
+    validations:
+      required: true
+  - type: input
+    id: output
+    attributes:
+      label: Output device
+      description: Only for trouble with sound.
+      placeholder: USB headphones, Bluetooth headphones, analog jack
+  - type: input
+    id: format
+    attributes:
+      label: File format
+      description: Only for trouble with certain files.
+      placeholder: FLAC, 96 kHz, 24 bit
+  - type: textarea
+    id: more
+    attributes:
+      label: Messages and pictures
+      description: >-
+        Start `rellura` in a terminal and copy what it prints. Look through it
+        first, it can contain names of your files. Please do not attach music
+        you may not share.
