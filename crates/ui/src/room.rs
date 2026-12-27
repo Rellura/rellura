@@ -33,7 +33,7 @@ pub fn level_for(lux: f64) -> f32 {
     } else {
         0.0
     };
-    level.clamp(-1.0, 1.0) as f32
+    level.clamp(-1.0, 0.9) as f32
 }
 
 /// Turns readings into a calm level. Time is counted in readings, so tests need no clock.
