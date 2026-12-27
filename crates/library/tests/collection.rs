@@ -150,6 +150,38 @@ fn a_malformed_year_does_not_cost_the_title() {
 }
 
 #[test]
+fn the_year_is_kept_however_the_date_is_written() {
+    let dates = [
+        "1983",
+        " 1983",
+        "1983-05-01",
+        "1983-5",
+        "1983/05/01",
+        "1983 (2009)",
+    ];
+    let dir = Dir::new("dates");
+    for (index, date) in dates.iter().enumerate() {
+        let file = dir.path(&format!("m/{index}.wav"));
+        write_song(&file, "", "", "", 0);
+        // Only a RIFF tag, because it keeps the text exactly as written.
+        TagType::Id3v2
+            .remove_from_path(&file, WriteOptions::default())
+            .unwrap();
+        let mut tag = FileTag::new(TagType::RiffInfo);
+        tag.set_title((*date).to_owned());
+        tag.insert_text(ItemKey::RecordingDate, (*date).to_owned());
+        tag.save_to_path(&file, WriteOptions::default()).unwrap();
+    }
+    let mut library = Library::in_memory().unwrap();
+    scan(&mut library, &dir.path("m"));
+    let tracks = library.all_tracks().unwrap();
+    assert_eq!(tracks.len(), dates.len());
+    for track in tracks {
+        assert_eq!(track.year, Some(1983), "{:?}", track.title);
+    }
+}
+
+#[test]
 fn links_in_a_circle_end_and_count_each_file_once() {
     let dir = Dir::new("circle");
     write_song(&dir.path("m/sub/a.wav"), "A", "X", "Y", 1);
