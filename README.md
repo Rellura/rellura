@@ -69,7 +69,9 @@ All commits made this way have to carry a `Co-Authored-By` line.
 
 ## Contribute
 
-Reports and changes are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Reports and changes are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) shows the way
+from a fork to a pull request, with all commands. Every commit has to be
+[signed off](CONTRIBUTING.md#how-to-sign-off) with `git commit -s`.
 
 ## License
 

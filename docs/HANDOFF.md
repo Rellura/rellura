@@ -1,15 +1,14 @@
 # Where things stand
 
-27 December 2026. Step 1 of the plan (ready for the public) is done. Step 2
-(GitHub and CI) is under way: the repository is at
-<https://github.com/Rellura/rellura>, and the checks and the headphone tests are
-green there. The nightly run on other systems has not run on GitHub yet.
+27 December 2026. Step 1 of the plan (ready for the public) is done. Of step 2
+(GitHub and CI) only the issues are missing: the open points below move there,
+and then they replace this file. The repository is public at
+<https://github.com/Rellura/rellura>.
 
-Changes reach `main` only through pull requests. GitHub can enforce this only in
-a public repository, so the protection of `main` is set up right after the
-repository becomes public. Then two pull requests, one with a mistake and one
-without a sign-off, have to show that it works. Once issues exist, they replace
-this file.
+Changes reach `main` only through pull requests with green `check` and `signoff`,
+also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a
+direct push were all refused. The first nightly run on other systems
+was green.
 
 ## Decided
 
