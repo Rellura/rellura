@@ -4,6 +4,7 @@ import { Icon, IconButton, Switch } from "controls.slint";
 import { Cover, CoverArt } from "cover.slint";
 import { EmptyList, Track, TrackRow } from "track_list.slint";
 import { PlayerBar } from "player_bar.slint";
+import { FolderList, RemoveQuestion } from "folders.slint";
 import { Details, DetailsPanel } from "details.slint";
 
 export { Track, CoverArt, Details, Theme }
@@ -60,6 +61,7 @@ export component MainWindow inherits Window {
     callback rescan();
     callback scan-finished();
     callback add-folder();
+    callback remove-folder(string);
     callback folder-added();
     callback cover-loaded();
     callback follow-room-toggled();
@@ -77,8 +79,11 @@ export component MainWindow inherits Window {
     property <bool> paths-visible: root.show-paths || root.duplicates-only;
     in-out property <bool> details-open;
     in-out property <Details> details;
-    // The switch the keyboard is on in the settings.
+    in-out property <[string]> folders;
+    // Where the keyboard is in the settings: two switches, then the folders.
     property <int> settings-row;
+    // The folder the question is about. Empty without a question.
+    property <string> leaving-folder;
 
     property <length> row-height: root.paths-visible ? 70px : 54px;
     property <bool> compact: root.width < 880px;
@@ -115,6 +120,20 @@ export component MainWindow inherits Window {
             collection.content-y = y;
         } else if (y + root.row-height > collection.content-y + collection.visible-height) {
             collection.content-y = y + root.row-height - collection.visible-height;
+        }
+    }
+
+    function ask-to-remove(index: int) {
+        root.settings-row = index + 2;
+        root.leaving-folder = root.folders[index];
+    }
+
+    function answer-removal(remove: bool) {
+        let folder = root.leaving-folder;
+        root.leaving-folder = "";
+        root.settings-row = 0;
+        if (remove) {
+            root.remove-folder(folder);
         }
     }
 
@@ -307,18 +326,30 @@ export component MainWindow inherits Window {
                     } else {
                         return reject;
                     }
+                } else if (root.leaving-folder != "") {
+                    if (event.text == Key.Escape) {
+                        root.answer-removal(false);
+                    } else if (event.text == Key.Return) {
+                        root.answer-removal(true);
+                    } else {
+                        return reject;
+                    }
                 } else if (root.settings-open) {
                     if (event.text == Key.Escape) {
                         root.settings-open = false;
                     } else if (event.text == Key.UpArrow) {
-                        root.settings-row = 0;
+                        root.settings-row = Math.max(root.settings-row - 1, 0);
                     } else if (event.text == Key.DownArrow) {
-                        root.settings-row = 1;
+                        root.settings-row = Math.min(root.settings-row + 1, root.folders.length + 1);
+                    } else if (event.text == Key.Delete && root.settings-row > 1) {
+                        root.ask-to-remove(root.settings-row - 2);
                     } else if (event.text == " " || event.text == Key.Return) {
                         if (root.settings-row == 0) {
                             root.show-paths-toggled();
-                        } else {
+                        } else if (root.settings-row == 1) {
                             root.follow-room-toggled();
+                        } else {
+                            root.ask-to-remove(root.settings-row - 2);
                         }
                     } else {
                         return reject;
@@ -630,7 +661,7 @@ export component MainWindow inherits Window {
         }
         Rectangle {
             width: Math.min(460px, root.width - 40px);
-            height: 240px;
+            height: settings.preferred-height;
             background: Theme.raised;
             border-radius: 16px;
             border-width: 1px;
@@ -639,7 +670,7 @@ export component MainWindow inherits Window {
             drop-shadow-color: #000000c0;
             // Clicks beside the switch do not close the panel.
             TouchArea { }
-            VerticalLayout {
+            settings := VerticalLayout {
                 padding: 24px;
                 spacing: 12px;
                 Text {
@@ -671,6 +702,29 @@ export component MainWindow inherits Window {
                     font-size: 12px;
                     wrap: word-wrap;
                 }
+                if root.folders.length > 0: FolderList {
+                    folders: root.folders;
+                    current: root.settings-row - 2;
+                    remove(index) => {
+                        root.ask-to-remove(index);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.leaving-folder != "": Rectangle {
+        background: #000000a0;
+        TouchArea {
+            clicked => {
+                root.answer-removal(false);
+            }
+        }
+        RemoveQuestion {
+            width: Math.min(460px, root.width - 40px);
+            folder: root.leaving-folder;
+            answered(remove) => {
+                root.answer-removal(remove);
             }
         }
     }

@@ -18,11 +18,17 @@ msgstr "Zurück zur Liste"
 msgid "Bit depth"
 msgstr "Bittiefe"
 
+msgid "Cancel"
+msgstr "Abbrechen"
+
 msgid "Choose a folder, and its music appears here."
 msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
 
 msgid "Details of the file"
 msgstr "Einzelheiten zur Datei"
+
+msgid "Folders of the collection"
+msgstr "Ordner der Sammlung"
 
 msgid "Format"
 msgstr "Format"
@@ -90,6 +96,15 @@ msgstr "Position"
 msgid "Previous"
 msgstr "Vorheriger"
 
+msgid "Remove"
+msgstr "Entfernen"
+
+msgid "Remove from the collection"
+msgstr "Aus der Sammlung nehmen"
+
+msgid "Remove this folder from the collection?"
+msgstr "Diesen Ordner aus der Sammlung nehmen?"
+
 msgid "Sample rate"
 msgstr "Abtastrate"
 
@@ -113,6 +128,9 @@ msgstr "Leertaste"
 
 msgid "Text and surfaces get clearer in a bright room and softer in a dark one. The screen brightness stays as it is."
 msgstr "In hellen Räumen werden Schrift und Flächen deutlicher, in dunklen sanfter. Die Bildschirmhelligkeit bleibt unverändert."
+
+msgid "The files stay on the disk as they are."
+msgstr "Die Dateien bleiben unverändert auf der Platte."
 
 msgid "This computer reports no light sensor. The player keeps its normal look."
 msgstr "Dieser Computer meldet keinen Lichtsensor. Der Player zeigt sein normales Aussehen."
