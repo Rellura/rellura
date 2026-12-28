@@ -12,6 +12,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use gstreamer as gst;
 use player_core::{PlaybackState, TrackId};
 use player_engine_gst::{Event, EventKind, Media, Output, Player, PlayerSnapshot};
 
@@ -335,4 +336,35 @@ fn the_name_of_the_output_is_announced_while_paused() {
     wait_for_name(&events, Some("USB"));
     // The user paused, so a device that comes back starts nothing.
     assert_eq!(player.snapshot().state, PlaybackState::Paused);
+}
+
+/// Without the plugin only the PulseAudio source is left. It names the default of
+/// before, so nobody can tell when the device is back.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn without_the_pipewire_plugin_it_pauses_and_knows_that_it_cannot_resume() {
+    only_on_a_private_server();
+    let song = Song::new("plugin");
+    let start = || {
+        let (sender, events) = channel();
+        (Player::new(Output::System, sender).unwrap(), events)
+    };
+    assert!(
+        start().0.notices_returns(),
+        "the plugin has to be installed"
+    );
+    let registry = gst::Registry::get();
+    registry.remove_plugin(&registry.find_plugin("pipewire").unwrap());
+
+    let (player, events) = start();
+    assert!(!player.notices_returns());
+    player.play(song.media("a"), None).unwrap();
+    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    wait_until(&player, "plays", |s| s.position.get() > 300_000_000);
+    unplug();
+    assert!(matches!(next_event(&events), EventKind::OutputLost { .. }));
+    let held = player.snapshot();
+    assert_eq!(held.state, PlaybackState::Paused);
+    player.resume().unwrap();
+    wait_until(&player, "plays on request", |s| s.position > held.position);
 }

@@ -11,7 +11,10 @@ fontconfig.
 | Play | `gstreamer1-plugins-good pipewire-gstreamer` |
 
 `pipewire-gstreamer` is how Rellura notices that headphones are back. Without it,
-music still pauses when they go away, but does not resume by itself.
+music still pauses when they go away, but does not resume by itself, and the name
+of the output can be out of date. The player says so when it matters. The package
+is called `gstreamer1.0-pipewire` on Debian and Ubuntu, and `gst-plugin-pipewire`
+on Arch.
 
 Adding a folder in the window needs `xdg-desktop-portal` with a file chooser,
 which GNOME and KDE bring along. Without it, the window names the command for the
