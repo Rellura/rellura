@@ -21,12 +21,12 @@ use crate::store::Library;
 /// Endings of files that hold only sound. `mp4` and `webm` are usually films.
 const AUDIO_EXTENSIONS: &[&str] = &[
     "flac", "mp3", "mp2", "ogg", "oga", "opus", "spx", "wav", "wave", "aiff", "aif", "aifc", "aac",
-    "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf",
+    "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf", "mid", "midi",
 ];
 
-/// GStreamer plays these, but `lofty` does not know them. The name of the file is
+/// GStreamer plays these, but `lofty` does not know them, and MIDI has no real tags. The name of the file is
 /// all there is, which is no fault of the file.
-const WITHOUT_READABLE_TAGS: &[&str] = &["wma", "mka", "tta"];
+const WITHOUT_READABLE_TAGS: &[&str] = &["wma", "mka", "tta", "mid", "midi"];
 
 /// Files per transaction. Small enough that the window sees progress and a
 /// cancelled scan loses little, large enough that commits do not dominate.

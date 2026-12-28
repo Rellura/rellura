@@ -526,7 +526,7 @@ fn every_ending_is_found_and_formats_without_readable_tags_are_no_problem() {
     let dir = Dir::new("endings");
     let endings = [
         "flac", "mp3", "mp2", "ogg", "oga", "opus", "spx", "wav", "wave", "aiff", "aif", "aifc",
-        "aac", "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf",
+        "aac", "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf", "mid", "midi",
     ];
     // WMA, Matroska, and True Audio play, but nothing here can read their tags.
     for ending in ["wma", "mka", "tta"] {
