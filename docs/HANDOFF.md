@@ -15,6 +15,7 @@ Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 - the database in steps (#12)
 - more audio formats (#28)
 - MIDI (#29)
+- choosing the output (#30)
 
 Play next (#38), the file manager (#37), folders (#26), and playlists (#27) build
 on the selection and can start now.
@@ -73,6 +74,15 @@ gap in a Fedora 45 container with FluidSynth and a sound font. `Problem` in
 `player.rs` names the decoder that is missing, and the window turns that into a
 sentence. Without a sound font the message is the same.
 
+## Choosing the output
+
+- `Player::choose_output` in the engine, `output_list.rs` and `outputs.slint` in the
+  window. How it works is in [ADR 0002](adr/0002-engine-port.md).
+- The choice is not saved. After a restart the default of the system counts.
+- In a narrow window the name of the output is hidden, and only the key `a` opens the
+  list.
+- Tried on a private sound server with virtual devices, not with real ones.
+
 ## Packages
 
 - `scripts/build-rpm.sh` and `scripts/build-deb.sh` build them, see
@@ -111,8 +121,6 @@ sentence. Without a sound font the message is the same.
   [ADR 0007](adr/0007-metadata.md).
 - Video stays out. "Collections" are playlists.
 - A click will select a track, a double click or Enter will play it (#24).
-- The player may choose its output, for itself only (#30). The system default
-  stays the preset.
 - The new features make version 0.2.0, after 0.1.0. The number in the crates
   changes with the release.
 
