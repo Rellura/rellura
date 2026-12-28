@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use player_core::{Nanoseconds, PlaybackState};
-use player_engine_gst::{Event, Output, Player};
+use player_engine_gst::{Event, Output, Player, PlayerSnapshot};
 use player_library::{Library, LibraryError, Scan};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, Timer, TimerMode};
 
@@ -22,6 +22,7 @@ use crate::controller::Controller;
 use crate::covers::{CoverLoader, LoadedCover};
 use crate::folder_dialog::choose_folder;
 use crate::location::{locate_collection, open_collection};
+use crate::media_controls::{Command, MediaControls, NowPlaying, Playback, Status};
 use crate::room::{Follow, RoomLight, RoomWatch};
 use crate::settings::Settings;
 use crate::text::Lang;
@@ -29,7 +30,7 @@ use crate::text::Lang;
 slint::include_modules!();
 
 /// Names the desktop entry and the icon in `packaging/`.
-const APP_ID: &str = "io.github.rellura.Rellura";
+pub(crate) const APP_ID: &str = "io.github.rellura.Rellura";
 /// Position on screen. The timer stops while nothing plays.
 const REFRESH: Duration = Duration::from_millis(50);
 /// Polls without playback before the timer stops. One second, because a request
@@ -116,6 +117,7 @@ struct App {
     cover_request: u64,
     settings: Settings,
     room: RoomWatch,
+    media: MediaControls,
 }
 
 impl App {
@@ -273,6 +275,54 @@ impl App {
         }
     }
 
+    /// Does what a media key or the player controls of the desktop ask for.
+    fn obey(&mut self, ui: &MainWindow, command: &Command) {
+        match *command {
+            Command::PlayPause => self.toggle(ui.get_selected()),
+            Command::Play if !self.controller.is_playing() => self.toggle(ui.get_selected()),
+            Command::Pause if self.controller.is_playing() => self.toggle(ui.get_selected()),
+            Command::Play | Command::Pause => {}
+            Command::Stop => self.controller.stop(),
+            Command::Next => self.controller.next(),
+            Command::Previous => self.controller.previous(),
+            Command::SeekBy(delta) => self.controller.seek_by(delta),
+            // The track can have changed while the request was on its way.
+            Command::SeekTo { track, position } if track == self.cover_request => {
+                self.controller.seek(position);
+            }
+            Command::SeekTo { .. } => {}
+            Command::Volume(volume) => {
+                ui.set_volume(volume as f32);
+                self.controller.set_volume(volume);
+            }
+        }
+    }
+
+    /// Tells the desktop what plays.
+    fn tell_desktop(&self, ui: &MainWindow, snapshot: &PlayerSnapshot) {
+        let playback = match snapshot.state {
+            PlaybackState::Playing => Playback::Playing,
+            PlaybackState::Paused => Playback::Paused,
+            PlaybackState::Empty | PlaybackState::Idle | PlaybackState::Error => Playback::Stopped,
+        };
+        let track = self.controller.current().map(|track| NowPlaying {
+            number: self.cover_request,
+            title: track.display_title().to_owned(),
+            artist: track.artist.clone(),
+            album: track.album.clone(),
+            length: snapshot.length,
+        });
+        let status = Status {
+            playback,
+            can_play: track.is_some() || !self.shown.is_empty(),
+            track,
+            volume: f64::from(ui.get_volume()),
+            can_go_next: self.controller.has_next(),
+            can_seek: ui.get_seekable(),
+        };
+        self.media.show(status, snapshot.position);
+    }
+
     /// Applies pending events and draws the snapshot. Returns whether to poll again.
     fn refresh(&mut self, ui: &MainWindow) -> bool {
         while let Ok(event) = self.events.try_recv() {
@@ -290,7 +340,7 @@ impl App {
         }
         ui.set_playing(playing);
         // Empty without an output, so the name of one that is gone does not stay.
-        ui.set_device(snapshot.output.unwrap_or_default().into());
+        ui.set_device(snapshot.output.as_deref().unwrap_or_default().into());
         ui.set_length_text(clock(snapshot.length).into());
         ui.set_seekable(
             snapshot.length.get() > 0 && (playing || snapshot.state == PlaybackState::Paused),
@@ -300,6 +350,7 @@ impl App {
             ui.set_progress(progress(snapshot.position, snapshot.length));
         }
         ui.set_status(self.controller.problem().unwrap_or_default().into());
+        self.tell_desktop(ui, &snapshot);
         self.quiet_polls = if playing { 0 } else { self.quiet_polls + 1 };
         self.quiet_polls < QUIET_LIMIT
     }
@@ -490,6 +541,7 @@ pub fn run_gui() -> ExitCode {
     speak(lang);
     let events = forward_events(&ui, events);
     let (covers, cover_inbox) = cover_loader(&ui);
+    let (media, commands) = media_controls(&ui);
     let settings = Settings::load();
     ui.set_follow_room(settings.follows_room());
     let room = room_watch(&ui, settings.follows_room());
@@ -510,12 +562,13 @@ pub fn run_gui() -> ExitCode {
         cover_request: 0,
         settings,
         room,
+        media,
     }));
     if let Err(error) = app.borrow_mut().reload(&ui) {
         eprintln!("cannot read the collection: {error}");
         return ExitCode::from(1);
     }
-    connect(&ui, &app);
+    connect(&ui, &app, commands);
     ui.on_cover_loaded({
         let (ui, app) = (ui.as_weak(), app.clone());
         move || {
@@ -611,6 +664,18 @@ fn cover_loader(ui: &MainWindow) -> (CoverLoader, Receiver<CoverResult>) {
     (loader, inbox)
 }
 
+/// Media keys arrive in the returned inbox. The window is woken for each one.
+fn media_controls(ui: &MainWindow) -> (MediaControls, Receiver<Command>) {
+    let (sender, inbox) = channel();
+    let ui = ui.as_weak();
+    let controls = MediaControls::start(move |command| {
+        // Both fail only when the window is gone.
+        let _ = sender.send(command);
+        let _ = ui.upgrade_in_event_loop(|ui| ui.invoke_media_command());
+    });
+    (controls, inbox)
+}
+
 /// Wakes the window for every event. The refresh timer rests while paused, and a
 /// returning output has to be noticed then as well.
 fn forward_events(ui: &MainWindow, events: Receiver<Event>) -> Receiver<Event> {
@@ -630,7 +695,7 @@ fn forward_events(ui: &MainWindow, events: Receiver<Event>) -> Receiver<Event> {
     forwarded
 }
 
-fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
+fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>) {
     let timer = Rc::new(Timer::default());
 
     // Runs one user action, draws the result, and polls for as long as it plays.
@@ -726,6 +791,14 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
         let act = act.clone();
         // The refresh that follows every action takes the event.
         move || act(&|_, _| {})
+    });
+    ui.on_media_command({
+        let act = act.clone();
+        move || {
+            while let Ok(command) = commands.try_recv() {
+                act(&|app, ui| app.obey(ui, &command));
+            }
+        }
     });
     ui.on_play_index({
         let act = act.clone();

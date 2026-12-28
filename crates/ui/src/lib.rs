@@ -16,6 +16,7 @@ pub mod covers;
 mod folder_dialog;
 mod gui;
 mod location;
+mod media_controls;
 pub mod room;
 mod session;
 mod settings;
