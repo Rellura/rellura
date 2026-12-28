@@ -11,6 +11,8 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 - The key `i` and a button show the details of a file: location, format, sample
   rate, bit depth, and size.
 - An option in the settings shows where each file is, below every track.
+- The key `d` and a button show likely duplicates: tracks with the same title and
+  artist and nearly the same length. Rellura never deletes one.
 
 ## 0.1.0
 
