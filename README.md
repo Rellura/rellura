@@ -4,7 +4,11 @@
 
 A quiet, dark music player for the files on your disk. For Linux.
 
-![The Rellura window: a list of tracks on the left, a large cover on the right](docs/images/window.png)
+![The Rellura window: a list of tracks on the left, a large cover on the right. The background glows warm like the orange cover](docs/images/window.png)
+
+The background takes its light from the cover:
+
+![The same window with another cover. The background is blue like it](docs/images/window-blue.png)
 
 - **No gaps.** The next track is handed over before the current one ends. Live
   albums and mixes play as they were recorded.

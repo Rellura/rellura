@@ -149,7 +149,7 @@ fn paint_covers(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     const EDGE: u32 = 800;
     let palettes = [
         ([24, 32, 58], [214, 96, 72], [250, 196, 120]),
-        ([226, 222, 208], [150, 186, 190], [240, 130, 90]),
+        ([226, 222, 208], [150, 186, 190], [36, 104, 168]),
     ];
     for (index, (top, bottom, sun)) in palettes.into_iter().enumerate().take(WITHOUT_COVER) {
         let picture = image::RgbImage::from_fn(EDGE, EDGE, |x, y| {
@@ -211,7 +211,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             960.0,
             Box::new(playing(WITHOUT_COVER, 1)),
         ),
-        ("3-light-cover", 1180.0, 760.0, Box::new(playing(1, 2))),
+        ("3-light-cover", 1280.0, 800.0, Box::new(playing(1, 2))),
         ("4-small", 640.0, 620.0, Box::new(playing(0, 2))),
         (
             "5-search-empty",

@@ -116,7 +116,8 @@ cargo run -p player-ui --example look -- target/look en
 ```
 
 draws the window in every state, with invented music. `de` does it in German.
-The picture in the README is `1-cover.png`.
+The pictures in the README are `1-cover.png` (`docs/images/window.png`) and
+`3-light-cover.png` (`docs/images/window-blue.png`).
 
 ## Translations
 
