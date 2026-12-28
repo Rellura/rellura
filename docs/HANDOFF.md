@@ -1,15 +1,16 @@
 # Where things stand
 
-27 December 2026. Steps 1 (ready for the public) and 2 (GitHub and CI) of the
+28 December 2026. Steps 1 (ready for the public) and 2 (GitHub and CI) of the
 plan are done. The repository is public at <https://github.com/Rellura/rellura>.
 Step 3 is running: contributions and version 0.1.0, see
-[ROADMAP.md](../ROADMAP.md). It takes five pull requests:
+[ROADMAP.md](../ROADMAP.md). It takes six pull requests:
 
 1. Code of conduct and issue forms: done.
 2. Add a folder from the window (#10): next.
-3. Notice returning headphones without the PipeWire plugin (#13).
-4. Packages for Fedora and Debian.
-5. A release from a tag.
+3. Keep the name of the output up to date while nothing plays (#22).
+4. Notice returning headphones without the PipeWire plugin (#13).
+5. Packages for Fedora and Debian.
+6. A release from a tag.
 
 Before the release, the two-hour run has to pass (#14).
 
@@ -29,9 +30,15 @@ green.
 - The maintainer found no entry for the name in TMview and DPMAregister, and has
   read the README.
 - Complaints about conduct go to `conduct@db-rag.de`.
+- Metadata may come from the internet, from listed sources only, and goes into
+  the files only after asking. Files are never renamed. See
+  [ADR 0007](adr/0007-metadata.md).
+- Video stays out. "Collections" are playlists.
 
 ## Open
 
-See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #11
-and #12 first, and packages need #13. `deny.toml` holds an exception for a
-security advisory that has to go again, see #19.
+See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #12
+first, reading M3U needs #11, and packages need #13. Two decisions are open:
+choosing the output (#30), and whether a click selects or plays (#24).
+`deny.toml` holds an exception for a security advisory that has to go again, see
+#19.

@@ -23,6 +23,7 @@ Streaming services, Subsonic, Jellyfin, Plex, lyrics, scrobbling, tag editing,
 transcoding, CD, radio, video, MTP, and iPod.
 
 One of these moves in with a new decision, not with a pull request alone.
+[ADR 0007](0007-metadata.md) does this for one part of tag editing.
 
 ## Why
 
