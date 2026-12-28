@@ -30,7 +30,7 @@ ui ──► engine-gst ──► core
 
 - The window has the main thread and never waits for audio or a disk scan.
 - The engine has one thread. GStreamer callbacks only leave notes for it.
-- A scan, the covers, and the light sensor have one each.
+- A scan, the covers, the light sensor, and the folder dialog have one each.
 
 ## Data
 

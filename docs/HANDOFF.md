@@ -6,8 +6,8 @@ Step 3 is running: contributions and version 0.1.0, see
 [ROADMAP.md](../ROADMAP.md). It takes six pull requests:
 
 1. Code of conduct and issue forms: done.
-2. Add a folder from the window (#10): next.
-3. Keep the name of the output up to date while nothing plays (#22).
+2. Add a folder from the window (#10): done.
+3. Keep the name of the output up to date while nothing plays (#22): next.
 4. Notice returning headphones without the PipeWire plugin (#13).
 5. Packages for Fedora and Debian.
 6. A release from a tag.
@@ -18,6 +18,17 @@ Changes reach `main` only through pull requests with green `check` and `signoff`
 also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a
 direct push were all refused. The first nightly run on other systems was
 green.
+
+## Adding a folder
+
+- `crates/ui/src/folder_dialog.rs` asks the portal of the desktop
+  (`org.freedesktop.portal.FileChooser`) over `zbus`, on a thread of its own.
+- The folder is stored at once, by `Library::add_folder`. `ScanQueue` in `gui.rs`
+  starts another scan when a folder came in during one.
+- The dialog gets no parent window, so the desktop does not tie the two together.
+- The tests use an invented portal. The real one was tried by hand with the GTK
+  dialog, in a headless session. The dialogs of GNOME and KDE were not.
+- A folder cannot be removed yet, see #36.
 
 ## Decided
 
