@@ -26,8 +26,8 @@ green.
 - The folder is stored at once, by `Library::add_folder`. `ScanQueue` in `gui.rs`
   starts another scan when a folder came in during one.
 - The dialog gets no parent window, so the desktop does not tie the two together.
-- The tests use an invented portal. The real one was tried by hand with the GTK
-  dialog, in a headless session. The dialogs of GNOME and KDE were not.
+- The tests use an invented portal. The maintainer tried the window on GNOME, and
+  the GTK dialog was tried in a headless session. KDE was not tried.
 - A folder cannot be removed yet, see #36.
 
 ## Decided
