@@ -76,9 +76,18 @@ The server moves the default a moment later, so the source is always one change
 behind, and misses a change of the default alone. The player then says that it
 cannot resume by itself. Our packages require the plugin.
 
+An output chosen in the player is lost and returns by the same rules. While it is
+there, `Chosen` in `outputs.rs` presents it to `OutputWatch` as the default. While it
+is gone, the default of the system counts, and the music moves back when the device
+comes. Changing the output opens the track again at its place, with a short gap.
+
+`pulsesink` (seen in 1.28.10) overwrites its `device` property when the server moves
+the stream. So the property is set again before every start.
+
 An analog jack is a port of a card that stays present. Pulling it is not noticed.
 
-`scripts/test-output-loss.sh` checks this on a private sound server, and
+`scripts/test-output-loss.sh` checks this on a private sound server, once with the
+default output and once with a chosen one, and
 `scripts/soak.sh` runs the endurance test there. Neither touches the real one.
 
 ## Build
