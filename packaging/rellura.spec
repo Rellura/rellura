@@ -6,6 +6,8 @@
 # data is built that nobody asked for.
 %global debug_package %{nil}
 %global rustflags_debuginfo 0
+# There is no changelog here, see CHANGELOG.md.
+%global source_date_epoch_from_changelog 0
 
 Name:           rellura
 Version:        %{package_version}
