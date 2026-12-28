@@ -34,11 +34,16 @@ green.
   the files only after asking. Files are never renamed. See
   [ADR 0007](adr/0007-metadata.md).
 - Video stays out. "Collections" are playlists.
+- A click will select a track, a double click or Enter will play it (#24).
+- The player may choose its output, for itself only (#30). The system default
+  stays the preset.
+- The new features make version 0.2.0, after 0.1.0. The number in the crates
+  changes with the release.
 
 ## Open
 
 See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #12
-first, reading M3U needs #11, and packages need #13. Two decisions are open:
-choosing the output (#30), and whether a click selects or plays (#24).
+first, reading M3U needs #11, and packages need #13. USB audio devices (#39) wait
+until the other issues are done.
 `deny.toml` holds an exception for a security advisory that has to go again, see
 #19.

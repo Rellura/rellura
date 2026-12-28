@@ -2,21 +2,33 @@
 
 In this order. There are no dates.
 
-1. **Contributions and version 0.1.0**, with packages for Fedora and Debian.
-2. **Media keys** and the player controls of the desktop (MPRIS, #23).
-3. **Selecting several tracks**, with a menu on right click (#24), and showing
-   where a file is (#25).
-4. **Folders:** browse the collection as it lies on the disk (#26).
+## Version 0.1.0
+
+Contributions, adding a folder from the window (#10), and packages for Fedora
+and Debian.
+
+## Version 0.2.0
+
+1. **Media keys** and the player controls of the desktop (MPRIS, #23).
+2. **Selecting several tracks**, with a menu on right click (#24): play next
+   (#38), and show in the file manager (#37).
+3. **Where a file is** (#25), and likely duplicates (#35).
+4. **Folders:** browse the collection as it lies on the disk (#26), and remove a
+   folder from the collection (#36).
 5. **Playlists** that survive a restart, a scan, and missing files (#12, #27).
 6. **More audio formats** (#28), and MIDI with an optional plugin (#29).
-7. **Covers and metadata** from listed sources, on request (#31). Writing them
+7. **Choosing the output** in the player (#30).
+8. **Covers and metadata** from listed sources, on request (#31). Writing them
    into the files only after asking (#32).
-8. **New pictures** in the README (#33).
-9. Import and export of M3U (#11), a visible queue, and playing from folders
-   outside the collection.
-10. **Flathub.**
+9. **New pictures** in the README (#33).
 
-Needs a decision first: choosing the output in the player (#30).
+## After that
+
+1. Import and export of M3U (#11), a visible queue, and playing from folders
+   outside the collection.
+2. **Flathub.**
+
+Waiting: how USB audio devices are recognised (#39).
 
 Later: albums, ReplayGain, less motion on request, then bit-perfect output with
 a test that proves it.
