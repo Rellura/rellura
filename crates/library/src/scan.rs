@@ -18,9 +18,15 @@ use lofty::tag::{Accessor, ItemKey};
 use crate::error::LibraryError;
 use crate::store::Library;
 
+/// Endings of files that hold only sound. `mp4` and `webm` are usually films.
 const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "mp3", "ogg", "opus", "wav", "aac", "m4a", "aiff", "aif", "wv", "ape",
+    "flac", "mp3", "mp2", "ogg", "oga", "opus", "spx", "wav", "wave", "aiff", "aif", "aifc", "aac",
+    "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf",
 ];
+
+/// GStreamer plays these, but `lofty` does not know them. The name of the file is
+/// all there is, which is no fault of the file.
+const WITHOUT_READABLE_TAGS: &[&str] = &["wma", "mka", "tta"];
 
 /// Files per transaction. Small enough that the window sees progress and a
 /// cancelled scan loses little, large enough that commits do not dominate.
@@ -162,7 +168,9 @@ impl Scan<'_> {
                     continue;
                 }
                 let tag = probe(Path::new(path)).unwrap_or_else(|message| {
-                    report.problem(Path::new(path), message);
+                    if !has_ending(Path::new(path), WITHOUT_READABLE_TAGS) {
+                        report.problem(Path::new(path), message);
+                    }
                     untagged(Path::new(path))
                 });
                 read.push((tag, *stamp));
@@ -262,10 +270,14 @@ impl Scan<'_> {
 }
 
 fn is_audio(path: &Path) -> bool {
+    has_ending(path, AUDIO_EXTENSIONS)
+}
+
+fn has_ending(path: &Path, endings: &[&str]) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            AUDIO_EXTENSIONS
+            endings
                 .iter()
                 .any(|known| known.eq_ignore_ascii_case(extension))
         })
@@ -291,6 +303,11 @@ fn untagged(path: &Path) -> Tag {
 fn open(path: &Path, mut options: ParseOptions) -> Result<TaggedFile, String> {
     options = options.parsing_mode(ParsingMode::Relaxed);
     Probe::open(path)
+        // The content decides when the ending says nothing, as with `oga`.
+        .and_then(|probe| match probe.file_type() {
+            Some(_) => Ok(probe),
+            None => Ok(probe.guess_file_type()?),
+        })
         .and_then(|probe| probe.options(options).read())
         .map_err(|error| error.to_string())
 }
