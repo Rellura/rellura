@@ -12,9 +12,10 @@ Step 3 is running: contributions and version 0.1.0, see
    cause is in ADR 0002, the player names the missing plugin, and the packages
    require it.
 5. Packages for Fedora and Debian: done.
-6. A release from a tag: next.
+6. A release from a tag: the workflow is ready and was never run.
 
-Before the release, the two-hour run has to pass (#14).
+Before the release, the two-hour run has to pass (#14). The steps are in
+[BUILDING.md](BUILDING.md). Version 0.2.0 starts only after the release.
 
 Changes reach `main` only through pull requests with green `check` and `signoff`,
 also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a

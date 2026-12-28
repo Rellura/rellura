@@ -63,6 +63,17 @@ podman run --rm --security-opt label=disable -v "$PWD:/w:ro" debian:13 sh /w/scr
   /w/target/package/rellura_0.1.0_amd64.deb
 ```
 
+## Release
+
+1. The version in every `Cargo.toml` and a section `## <version>` in
+   `CHANGELOG.md` have to match the tag.
+2. The maintainer pushes a tag, first `v0.1.0-rc.1`, later `v0.1.0`.
+3. `release.yml` builds the packages, tries them on Fedora, Debian, and Ubuntu,
+   and prepares a draft with checksums and a proof of origin.
+4. The maintainer installs both packages, and publishes the draft by hand.
+
+`sh scripts/release-notes.sh v0.1.0` prints the text of the draft.
+
 ## Check
 
 ```sh
@@ -84,6 +95,7 @@ On GitHub, `.github/workflows` runs the same scripts:
 | `ci.yml` | `check.sh` on Fedora, script lints, sign-off of every commit | yes |
 | `audio.yml` | `test-output-loss.sh` | not yet: after 20 green runs out of 20 on one commit |
 | `nightly.yml` | build and tests on Debian, Ubuntu, and Arch | no |
+| `release.yml` | on a tag: packages, tried on three systems, and a draft of the release | no |
 
 `GST_DEBUG=player-outputs:5 rellura` shows every change of the audio devices.
 
