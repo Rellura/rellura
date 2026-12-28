@@ -75,10 +75,35 @@ impl Lang {
         text
     }
 
+    /// The title of the folder dialog.
     pub(crate) fn add_folder(self) -> &'static str {
         match self {
-            Self::De => "Ordner hinzufügen: rellura scan ~/Musik",
-            Self::En => "Add a folder: rellura scan ~/Music",
+            Self::De => "Ordner hinzufügen",
+            Self::En => "Add a folder",
+        }
+    }
+
+    pub(crate) fn no_folder_yet(self) -> &'static str {
+        match self {
+            Self::De => "Noch kein Ordner, Taste o fügt einen hinzu",
+            Self::En => "No folder yet, press o to add one",
+        }
+    }
+
+    /// Without the dialog of the desktop, the terminal still works.
+    pub(crate) fn no_folder_dialog(self, error: &str) -> String {
+        match self {
+            Self::De => {
+                format!("Kein Ordnerdialog. Im Terminal: rellura scan ~/Musik ({error})")
+            }
+            Self::En => format!("No folder dialog. In a terminal: rellura scan ~/Music ({error})"),
+        }
+    }
+
+    pub(crate) fn no_music_in(self, folder: &str) -> String {
+        match self {
+            Self::De => format!("Keine Musik gefunden in {folder}"),
+            Self::En => format!("No music found in {folder}"),
         }
     }
 

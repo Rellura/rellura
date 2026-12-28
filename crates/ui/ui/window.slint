@@ -41,6 +41,7 @@ export component MainWindow inherits Window {
     in-out property <string> count-text;
     in-out property <bool> collection-empty;
     in-out property <bool> scanning;
+    in-out property <bool> folder-dialog-open;
     in-out property <string> library-status;
     in-out property <string> query <=> search.text;
     out property <bool> seeking: bar.seeking;
@@ -56,6 +57,8 @@ export component MainWindow inherits Window {
     callback playback-event();
     callback rescan();
     callback scan-finished();
+    callback add-folder();
+    callback folder-added();
     callback cover-loaded();
     callback follow-room-toggled();
 
@@ -204,6 +207,15 @@ export component MainWindow inherits Window {
                 }
             }
             IconButton {
+                icon: @image-url("icons/add-folder.svg");
+                label: @tr("Add a folder");
+                enabled: !root.folder-dialog-open;
+                clicked => {
+                    root.add-folder();
+                    root.focus-list();
+                }
+            }
+            IconButton {
                 icon: @image-url("icons/refresh.svg");
                 label: @tr("Update");
                 enabled: !root.scanning;
@@ -275,7 +287,13 @@ export component MainWindow inherits Window {
                 } else if (event.text == Key.End) {
                     root.nudge(root.tracks.length);
                 } else if (event.text == Key.Return) {
-                    root.play-index(root.selected);
+                    if (root.collection-empty) {
+                        root.add-folder();
+                    } else {
+                        root.play-index(root.selected);
+                    }
+                } else if (event.text == "o") {
+                    root.add-folder();
                 } else if (event.text == " ") {
                     root.play-pause();
                 } else if (event.text == "n") {
@@ -326,7 +344,13 @@ export component MainWindow inherits Window {
                 height: 100%;
                 icon: root.collection-empty ? @image-url("icons/music.svg") : @image-url("icons/search.svg");
                 headline: root.collection-empty ? @tr("No music yet") : @tr("Nothing found");
-                hint: root.collection-empty ? @tr("Add a folder:  rellura scan ~/Music") : @tr("No title, artist, or album matches “{}”.", root.query);
+                hint: root.collection-empty ? @tr("Choose a folder, and its music appears here.") : @tr("No title, artist, or album matches “{}”.", root.query);
+                action: root.collection-empty ? @tr("Add a folder") : "";
+                action-enabled: !root.folder-dialog-open;
+                action-clicked => {
+                    root.add-folder();
+                    root.focus-list();
+                }
             }
         }
     }
@@ -501,6 +525,7 @@ export component MainWindow inherits Window {
                     { key: @tr("Space"), text: @tr("Pause and resume") },
                     { key: "n   p", text: @tr("Next, previous") },
                     { key: "←  →", text: @tr("Jump 10 seconds") },
+                    { key: "o", text: @tr("Add a folder") },
                     { key: ",", text: @tr("Settings") },
                     { key: "Esc", text: @tr("Back to the list") },
                 ]: HorizontalLayout {

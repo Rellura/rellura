@@ -9,11 +9,14 @@ msgstr ""
 msgid ", current track"
 msgstr ", aktuelles Stück"
 
-msgid "Add a folder:  rellura scan ~/Music"
-msgstr "Füge einen Ordner hinzu:  rellura scan ~/Musik"
+msgid "Add a folder"
+msgstr "Ordner hinzufügen"
 
 msgid "Back to the list"
 msgstr "Zurück zur Liste"
+
+msgid "Choose a folder, and its music appears here."
+msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
 
 msgid "Jump 10 seconds"
 msgstr "10 Sekunden springen"

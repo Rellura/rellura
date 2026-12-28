@@ -6,6 +6,8 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- A button and the key `o` add a folder from the window. Before, this needed the
+  terminal.
 - The window speaks English and German, following the desktop.
 - Desktop entry, icon, and `scripts/install.sh`.
 - `rellura` without a command opens the window.

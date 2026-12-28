@@ -2,10 +2,11 @@
 //! Slint window. One toolkit. The list is a `ListView`, so only visible rows are built.
 
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use crate::art::{for_background, tile, Rgb};
 use crate::catalog::ListedTrack;
 use crate::controller::Controller;
 use crate::covers::{CoverLoader, LoadedCover};
+use crate::folder_dialog::choose_folder;
 use crate::location::{locate_collection, open_collection};
 use crate::room::{Follow, RoomLight, RoomWatch};
 use crate::settings::Settings;
@@ -64,6 +66,33 @@ impl Model for ShownTracks {
     }
 }
 
+/// Decides when a scan starts, so a folder added during one is not forgotten:
+/// a running scan has read the list of folders already.
+#[derive(Debug, Default)]
+struct ScanQueue {
+    running: bool,
+    /// Added since the last scan began.
+    added: Vec<PathBuf>,
+}
+
+impl ScanQueue {
+    /// Marks a scan as running and returns the folders that are new to it.
+    /// `None` while another one runs.
+    fn begin(&mut self) -> Option<Vec<PathBuf>> {
+        if self.running {
+            return None;
+        }
+        self.running = true;
+        Some(std::mem::take(&mut self.added))
+    }
+
+    /// Returns whether another scan has to follow.
+    fn finish(&mut self) -> bool {
+        self.running = false;
+        !self.added.is_empty()
+    }
+}
+
 /// Everything the callbacks share. `RefCell` because Slint callbacks are `Fn`
 /// and run on one thread; each callback borrows once and never calls another.
 struct App {
@@ -77,6 +106,9 @@ struct App {
     events: Receiver<Event>,
     quiet_polls: u32,
     scan: Option<BackgroundScan>,
+    scans: ScanQueue,
+    /// Folders arrive here from the thread of the dialog.
+    folder_answers: (Sender<PathBuf>, Receiver<PathBuf>),
     covers: CoverLoader,
     /// Path of the track on screen.
     now: Option<String>,
@@ -174,19 +206,58 @@ impl App {
 
     /// Scans every known folder again. A scan that is under way goes on.
     fn rescan(&mut self, ui: &MainWindow) {
-        if ui.get_scanning() {
-            return;
-        }
         match self.library.folders() {
             Ok(folders) if folders.is_empty() => {
-                ui.set_library_status(self.lang.add_folder().into());
+                ui.set_library_status(self.lang.no_folder_yet().into());
             }
             Ok(_) => {
+                let Some(added) = self.scans.begin() else {
+                    return;
+                };
                 ui.set_scanning(true);
-                self.scan = Some(BackgroundScan::start(ui, self.lang));
+                self.scan = Some(BackgroundScan::start(ui, self.lang, added));
             }
             Err(error) => ui.set_library_status(error.to_string().into()),
         }
+    }
+
+    /// Opens the folder dialog of the desktop. Its answer comes as `folder-added`.
+    fn ask_for_folder(&self, ui: &MainWindow) {
+        if ui.get_folder_dialog_open() {
+            return;
+        }
+        ui.set_folder_dialog_open(true);
+        let (lang, sender, ui) = (self.lang, self.folder_answers.0.clone(), ui.as_weak());
+        // Not joined: the user may close the window and leave the dialog open.
+        std::thread::spawn(move || {
+            let answer = match choose_folder(lang.add_folder()) {
+                // Stored here, so a slow disk does not hold up the window.
+                Ok(Some(folder)) => open_collection()
+                    .and_then(|library| library.add_folder(&folder))
+                    .map(Some)
+                    .map_err(|error| lang.scan_failed(&error.to_string())),
+                Ok(None) => Ok(None),
+                Err(error) => Err(lang.no_folder_dialog(&error.to_string())),
+            };
+            // Everything below fails only when the window is gone.
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                ui.set_folder_dialog_open(false);
+                match answer {
+                    Ok(Some(folder)) => {
+                        let _ = sender.send(folder);
+                        ui.invoke_folder_added();
+                    }
+                    Ok(None) => {}
+                    Err(problem) => ui.set_library_status(problem.into()),
+                }
+            });
+        });
+    }
+
+    /// Scans the folders from the dialog, now or after the scan under way.
+    fn take_folders(&mut self, ui: &MainWindow) {
+        self.scans.added.extend(self.folder_answers.1.try_iter());
+        self.rescan(ui);
     }
 
     fn play_shown(&mut self, index: i32) {
@@ -295,7 +366,8 @@ struct BackgroundScan {
 }
 
 impl BackgroundScan {
-    fn start(ui: &MainWindow, lang: Lang) -> Self {
+    /// `added` are the folders the user is waiting for.
+    fn start(ui: &MainWindow, lang: Lang, added: Vec<PathBuf>) -> Self {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let ui = ui.as_weak();
@@ -304,7 +376,8 @@ impl BackgroundScan {
                 // Fails only when the window is gone, and then nobody reads it.
                 let _ = ui.upgrade_in_event_loop(move |ui| ui.set_library_status(text.into()));
             };
-            let summary = scan_folders(&stop, lang, &say)
+            let summary = open_collection()
+                .and_then(|mut library| scan_folders(&mut library, &added, &stop, lang, &say))
                 .unwrap_or_else(|error| lang.scan_failed(&error.to_string()));
             let _ = ui.upgrade_in_event_loop(move |ui| {
                 ui.set_scanning(false);
@@ -328,19 +401,22 @@ impl Drop for BackgroundScan {
     }
 }
 
+/// Reads every folder and sums it up in a sentence. A folder without music is
+/// only worth a word when it was just `added`.
 fn scan_folders(
+    library: &mut Library,
+    added: &[PathBuf],
     cancel: &AtomicBool,
     lang: Lang,
     say: &dyn Fn(String),
 ) -> Result<String, LibraryError> {
-    let mut library = open_collection()?;
     let (mut read, mut removed, mut problems) = (0, 0, Vec::new());
     for folder in library.folders()? {
         let scan = Scan {
             folder: &folder,
             cancel,
         };
-        let result = scan.run(&mut library, |progress| {
+        let result = scan.run(library, |progress| {
             if progress.total > 0 {
                 say(lang.scan_progress(progress.done, progress.total));
             }
@@ -352,6 +428,8 @@ fn scan_folders(
                 if let Some(first) = report.problems.first() {
                     let first = format!("{}: {}", first.path.display(), first.message);
                     problems.push(lang.scan_problems(report.problem_count, &first));
+                } else if report.found == 0 && !report.cancelled && added.contains(&folder) {
+                    problems.push(lang.no_music_in(&folder.display().to_string()));
                 }
             }
             // One missing folder does not keep the others from being read.
@@ -426,6 +504,8 @@ pub fn run_gui() -> ExitCode {
         events,
         quiet_polls: 0,
         scan: None,
+        scans: ScanQueue::default(),
+        folder_answers: channel(),
         covers,
         now: None,
         cover_request: 0,
@@ -613,12 +693,32 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>) {
             }
         }
     });
+    ui.on_add_folder({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow().ask_for_folder(&ui);
+            }
+        }
+    });
+    ui.on_folder_added({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut().take_folders(&ui);
+            }
+        }
+    });
     ui.on_scan_finished({
         let (ui, app) = (ui.as_weak(), app.clone());
         move || {
             if let Some(ui) = ui.upgrade() {
-                if let Err(error) = app.borrow_mut().reload(&ui) {
+                let mut app = app.borrow_mut();
+                if let Err(error) = app.reload(&ui) {
                     ui.set_library_status(error.to_string().into());
+                }
+                if app.scans.finish() {
+                    app.rescan(&ui);
                 }
             }
         }
@@ -679,6 +779,33 @@ mod tests {
         for line in [format!("Icon={APP_ID}"), format!("StartupWMClass={APP_ID}")] {
             assert!(entry.lines().any(|found| found == line), "{line}");
         }
+    }
+
+    #[test]
+    fn a_folder_added_during_a_scan_gets_a_scan_of_its_own() {
+        let mut scans = ScanQueue::default();
+        assert_eq!(scans.begin(), Some(vec![]));
+        scans.added.push("/new".into());
+        assert_eq!(scans.begin(), None, "one at a time");
+        assert!(scans.finish());
+        assert_eq!(scans.begin(), Some(vec!["/new".into()]));
+        assert!(!scans.finish(), "and only one");
+    }
+
+    #[test]
+    fn a_folder_without_music_is_mentioned_only_when_it_is_new() {
+        let dir = std::env::temp_dir().join(format!("no-music-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut library = Library::in_memory().unwrap();
+        let folder = library.add_folder(&dir).unwrap();
+        let mut scan = |added: &[PathBuf]| {
+            let go_on = AtomicBool::new(false);
+            scan_folders(&mut library, added, &go_on, Lang::En, &|_| {}).unwrap()
+        };
+        let expected = format!("No music found in {}", folder.display());
+        assert_eq!(scan(std::slice::from_ref(&folder)), expected);
+        assert_eq!(scan(&[]), "");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
