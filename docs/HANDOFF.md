@@ -1,26 +1,23 @@
 # Where things stand
 
-28 December 2026. Steps 1 (ready for the public) and 2 (GitHub and CI) of the
-plan are done. The repository is public at <https://github.com/Rellura/rellura>.
-Step 3 is running: contributions and version 0.1.0, see
-[ROADMAP.md](../ROADMAP.md). It takes six pull requests:
+28 December 2026. Version 0.1.0 is complete in the code: contributions, adding a
+folder (#10), the name of the output (#22), returning headphones (#13), packages,
+and a workflow for the release. The maintainer publishes it, see
+[BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
 
-1. Code of conduct and issue forms: done.
-2. Add a folder from the window (#10): done.
-3. Keep the name of the output up to date while nothing plays (#22): done.
-4. Notice returning headphones without the PipeWire plugin (#13): done. The
-   cause is in ADR 0002, the player names the missing plugin, and the packages
-   require it.
-5. Packages for Fedora and Debian: done.
-6. A release from a tag: the workflow is ready and was never run.
+Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done: media
+keys (#23). Next: selecting several tracks (#24).
 
-Before the release, the two-hour run has to pass (#14). The steps are in
-[BUILDING.md](BUILDING.md). Version 0.2.0 starts only after the release.
+Changes reach `main` on GitHub only through pull requests with green `check` and
+`signoff`, also for the maintainer.
 
-Changes reach `main` only through pull requests with green `check` and `signoff`,
-also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a
-direct push were all refused. The first nightly run on other systems was
-green.
+## Media keys
+
+- `crates/ui/src/media_controls.rs` offers the player on D-Bus (MPRIS). The window
+  hands over what plays with every refresh, and only changes are announced.
+- Not offered: raising the window, quitting, covers, shuffle, and repeat.
+- Tried with `playerctl` in a headless session. The media keys of GNOME and KDE
+  were not tried.
 
 ## Packages
 

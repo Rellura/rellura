@@ -2,6 +2,13 @@
 
 Follows [Keep a Changelog](https://keepachangelog.com).
 
+## Unreleased
+
+### Added
+
+- Media keys, the lock screen, and the player controls of the desktop reach
+  Rellura (MPRIS).
+
 ## 0.1.0
 
 ### Added

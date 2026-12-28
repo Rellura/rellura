@@ -9,7 +9,7 @@ Fedora and Debian.
 
 ## Version 0.2.0
 
-1. **Media keys** and the player controls of the desktop (MPRIS, #23).
+1. **Media keys** and the player controls of the desktop (MPRIS, #23, done).
 2. **Selecting several tracks**, with a menu on right click (#24): play next
    (#38), and show in the file manager (#37).
 3. **Where a file is** (#25), and likely duplicates (#35).
