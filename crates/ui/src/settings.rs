@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 const FOLLOW_ROOM: &str = "contrast_follows_room_light";
+const SHOW_PATHS: &str = "list_shows_paths";
 
 #[derive(Debug)]
 pub struct Settings {
@@ -40,15 +41,34 @@ impl Settings {
     /// Whether the contrast follows the light in the room. On by default.
     #[must_use]
     pub fn follows_room(&self) -> bool {
-        self.values
-            .get(FOLLOW_ROOM)
-            .and_then(Value::as_bool)
-            .unwrap_or(true)
+        self.choice(FOLLOW_ROOM, true)
     }
 
     /// Changes the choice and saves it.
     pub fn set_follows_room(&mut self, on: bool) -> std::io::Result<()> {
-        self.values.insert(FOLLOW_ROOM.to_owned(), on.into());
+        self.choose(FOLLOW_ROOM, on)
+    }
+
+    /// Whether the list names the file of every track. Off by default.
+    #[must_use]
+    pub fn shows_paths(&self) -> bool {
+        self.choice(SHOW_PATHS, false)
+    }
+
+    /// Changes the choice and saves it.
+    pub fn set_shows_paths(&mut self, on: bool) -> std::io::Result<()> {
+        self.choose(SHOW_PATHS, on)
+    }
+
+    fn choice(&self, name: &str, default: bool) -> bool {
+        self.values
+            .get(name)
+            .and_then(Value::as_bool)
+            .unwrap_or(default)
+    }
+
+    fn choose(&mut self, name: &str, on: bool) -> std::io::Result<()> {
+        self.values.insert(name.to_owned(), on.into());
         self.save()
     }
 
@@ -82,7 +102,10 @@ mod tests {
         let mut settings = Settings::from_file(Some(file.clone()));
         assert!(settings.follows_room());
         settings.set_follows_room(false).unwrap();
-        assert!(!Settings::from_file(Some(file.clone())).follows_room());
+        assert!(!settings.shows_paths());
+        settings.set_shows_paths(true).unwrap();
+        let again = Settings::from_file(Some(file.clone()));
+        assert!(!again.follows_room() && again.shows_paths());
 
         fs::write(&file, "{\"from_the_future\": 7}").unwrap();
         let mut settings = Settings::from_file(Some(file.clone()));

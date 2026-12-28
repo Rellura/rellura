@@ -122,6 +122,8 @@ export component Switch {
     in property <string> label;
     in property <bool> checked;
     in property <bool> enabled: true;
+    // Marked by the arrow keys of the panel around it.
+    in property <bool> current;
     callback toggled();
 
     height: 32px;
@@ -144,6 +146,13 @@ export component Switch {
             }
             reject
         }
+    }
+
+    if root.current: Rectangle {
+        x: -8px;
+        width: parent.width + 16px;
+        border-radius: 8px;
+        background: Theme.line;
     }
 
     Text {
