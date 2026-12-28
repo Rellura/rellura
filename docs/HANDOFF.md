@@ -12,6 +12,7 @@ Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 - likely duplicates (#35)
 - removing a folder (#36)
 - the database in steps (#12)
+- more audio formats (#28)
 
 Selecting several tracks (#24) lies on the branch `select-tracks`, not merged. Play
 next (#38), the file manager (#37), folders (#26), and playlists (#27) need it.
@@ -48,6 +49,13 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
 `STEPS` in `crates/library/src/schema.rs` holds one step per version. An older file
 goes through all it is missing in one transaction, with one backup before. The
 version is still 1. Playlists (#27) add the next step.
+
+## Audio formats
+
+`AUDIO_EXTENSIONS` in `crates/library/src/scan.rs` lists the endings a scan looks
+for. Each was played once from a small file, except Musepack, for which no encoder
+was at hand. CAF is left out, because GStreamer cannot open it. `lofty` cannot read
+the tags of WMA, Matroska, and True Audio, so these show the name of the file.
 
 ## Packages
 

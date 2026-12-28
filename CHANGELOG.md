@@ -15,6 +15,10 @@ Follows [Keep a Changelog](https://keepachangelog.com).
   artist and nearly the same length. Rellura never deletes one.
 - The settings list the folders of the collection, and each can be removed from it.
   The files stay on the disk.
+- More audio formats are found: Musepack, DSF, WMA, Matroska audio, True Audio,
+  Speex, MP2, and the endings `oga`, `m4b`, `aifc`, and `wave`. Most need the
+  libav plugin of GStreamer. WMA, Matroska audio, and True Audio show the name of
+  the file, because their tags cannot be read yet.
 
 ## 0.1.0
 
