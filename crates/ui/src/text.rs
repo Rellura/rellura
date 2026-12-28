@@ -152,6 +152,19 @@ impl Lang {
         }
     }
 
+    /// The packages have different names, so the plugin is named instead.
+    pub(crate) fn output_lost_without_plugin(self, output: &str) -> String {
+        let lost = self.output_lost(output);
+        match self {
+            Self::De => {
+                format!("{lost}. Von selbst weiter nur mit dem PipeWire-Plugin für GStreamer.")
+            }
+            Self::En => {
+                format!("{lost}. Resumes by itself only with the PipeWire plugin for GStreamer.")
+            }
+        }
+    }
+
     pub(crate) fn output_elsewhere(self, output: &str) -> String {
         match self {
             Self::De => {
