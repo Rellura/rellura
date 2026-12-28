@@ -92,9 +92,9 @@ pub enum EventKind {
     /// Nothing is left to play.
     Finished,
     /// The current track failed and playback stopped.
-    Failed { id: TrackId, message: String },
+    Failed { id: TrackId, problem: Problem },
     /// The preloaded track failed. The current track keeps playing.
-    NextFailed { id: TrackId, message: String },
+    NextFailed { id: TrackId, problem: Problem },
     /// The output went away while a track played. Playback is paused, so the
     /// music does not move to another output by itself.
     OutputLost { output: String },
@@ -106,6 +106,16 @@ pub enum EventKind {
     /// Another output is the default now, or none is left. Also sent while nothing
     /// plays, so the name on screen stays right.
     OutputChanged { output: Option<String> },
+}
+
+/// Why a track cannot be played.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Problem {
+    /// No plugin of GStreamer can decode it. Its own name for what is missing,
+    /// such as `audio/x-midi-event decoder`.
+    MissingDecoder(String),
+    /// In the words of GStreamer.
+    Other(String),
 }
 
 /// `GST_DEBUG=player-outputs:5` prints every look at the devices.
@@ -238,6 +248,7 @@ impl Player {
             volume: 1.0,
             requested_at: None,
             draining: None,
+            missing_decoder: None,
             wanted: None,
             group: None,
             parked: None,
@@ -446,6 +457,8 @@ struct Worker {
     requested_at: Option<Instant>,
     /// Set after a failed preload, see [`DRAIN_LIMIT`].
     draining: Option<Drain>,
+    /// What the last file lacked. The error that ends it comes a little later.
+    missing_decoder: Option<String>,
     /// Where to seek as soon as the pipeline can.
     wanted: Option<Nanoseconds>,
     /// The group of streams that plays, as GStreamer numbers them.
@@ -889,12 +902,25 @@ impl Worker {
             }
             MessageView::DurationChanged(_) => self.refresh_length(),
             MessageView::Error(error) => {
-                let text = error.error().to_string();
+                let error = error.error();
                 if message.src().is_some_and(is_audio_sink) {
-                    self.output_failed(text);
+                    self.output_failed(error.to_string());
                 } else {
-                    self.failed(text);
+                    let missing = self.missing_decoder.take();
+                    // Also reported for a picture that nobody needs, and then the
+                    // error is about something else.
+                    let problem = match missing.filter(|_| lacks_plugin(&error)) {
+                        Some(name) => Problem::MissingDecoder(name),
+                        None => Problem::Other(error.to_string()),
+                    };
+                    self.failed(problem);
                 }
+            }
+            MessageView::Element(element) => {
+                if let Some(name) = element.structure().and_then(missing_decoder) {
+                    self.missing_decoder = Some(name);
+                }
+                return;
             }
             _ => return,
         }
@@ -971,7 +997,7 @@ impl Worker {
         self.emit(EventKind::Finished);
     }
 
-    fn failed(&mut self, message: String) {
+    fn failed(&mut self, problem: Problem) {
         // The pipeline takes a follower only after it has read all of the current
         // track, so with both in flight the error belongs to the follower.
         let armed = {
@@ -1001,7 +1027,7 @@ impl Worker {
             }
             self.emit(EventKind::NextFailed {
                 id: next.id,
-                message,
+                problem,
             });
             return;
         }
@@ -1017,7 +1043,7 @@ impl Worker {
         self.publish_state();
         self.emit(EventKind::Failed {
             id: media.id,
-            message,
+            problem,
         });
     }
 
@@ -1090,6 +1116,17 @@ fn plays_into_nothing(pipeline: &gst::Pipeline) -> bool {
         .flatten()
         .filter_map(|element| element.factory())
         .any(|factory| factory.name() == "fakesink")
+}
+
+/// The part of `gstreamer-pbutils` that is needed, without another library.
+fn missing_decoder(structure: &gst::StructureRef) -> Option<String> {
+    (structure.name() == "missing-plugin")
+        .then(|| structure.get::<String>("name").ok())
+        .flatten()
+}
+
+fn lacks_plugin(error: &gst::glib::Error) -> bool {
+    error.matches(gst::CoreError::MissingPlugin) || error.matches(gst::StreamError::CodecNotFound)
 }
 
 /// Cargo cannot see host plugins, so the one that decodes is recorded here.

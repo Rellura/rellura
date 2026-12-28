@@ -216,6 +216,22 @@ impl Lang {
         }
     }
 
+    /// `name` is how GStreamer calls it, such as `audio/x-midi-event decoder`.
+    pub(crate) fn missing_decoder(self, name: &str) -> String {
+        // MIDI holds notes, not sound, so the plugin alone is not enough.
+        let midi = name.contains("midi");
+        match self {
+            Self::De if midi => {
+                "MIDI braucht das FluidSynth-Plugin für GStreamer und einen Soundfont".to_owned()
+            }
+            Self::En if midi => {
+                "MIDI needs the FluidSynth plugin for GStreamer and a sound font".to_owned()
+            }
+            Self::De => format!("GStreamer fehlt ein Plugin: {name}"),
+            Self::En => format!("GStreamer lacks a plugin: {name}"),
+        }
+    }
+
     /// The packages have different names, so the plugin is named instead.
     pub(crate) fn output_lost_without_plugin(self, output: &str) -> String {
         let lost = self.output_lost(output);

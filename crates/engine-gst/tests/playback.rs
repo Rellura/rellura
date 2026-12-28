@@ -8,7 +8,7 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use player_core::{Nanoseconds, PlaybackState, TrackId};
-use player_engine_gst::{Event, EventKind, Media, Output, Player};
+use player_engine_gst::{Event, EventKind, Media, Output, Player, Problem};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -291,7 +291,10 @@ fn a_broken_file_reports_a_readable_error_and_the_player_survives() {
     let player = Player::new(clocked(), sender).unwrap();
     player.play(media(&bad), None).unwrap();
     match next_event(&events) {
-        EventKind::Failed { id, message } => {
+        EventKind::Failed {
+            id,
+            problem: Problem::Other(message),
+        } => {
             assert_eq!(id.as_str(), "bad.flac");
             assert!(!message.trim().is_empty());
         }
@@ -378,4 +381,63 @@ fn events_of_a_replaced_track_carry_the_old_generation() {
         .take(2)
         .collect();
     assert_eq!(current, [started("b.wav", false), EventKind::Finished]);
+}
+
+/// One melody of quarter notes, half a second each.
+fn write_midi(path: &Path, notes: &[u8]) {
+    let mut track = Vec::new();
+    for note in notes {
+        // On at once, off after 480 ticks.
+        track.extend_from_slice(&[0, 0x90, *note, 100, 0x83, 0x60, 0x80, *note, 0]);
+    }
+    track.extend_from_slice(&[0, 0xff, 0x2f, 0]);
+    let mut bytes = b"MThd\0\0\0\x06\0\0\0\x01\x01\xe0MTrk".to_vec();
+    bytes.extend_from_slice(&(track.len() as u32).to_be_bytes());
+    bytes.extend_from_slice(&track);
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+#[ignore = "needs the FluidSynth plugin of GStreamer and a sound font"]
+fn midi_is_heard_seeks_and_hands_over() {
+    let dir = Dir::new("midi");
+    let (a, b) = (dir.path("a.mid"), dir.path("b.mid"));
+    write_midi(&a, &[60, 62, 64, 65, 67, 69, 71, 72, 71, 69]);
+    write_midi(&b, &[72, 71, 69, 67]);
+    let out = dir.path("out.raw");
+    let (sender, events) = channel();
+    let player = Player::new(clocked_capture(&out), sender).unwrap();
+    player.play(media(&a), Some(media(&b))).unwrap();
+    assert_eq!(next_event(&events), started("a.mid", false));
+    wait_until(&player, "the length", |p| {
+        p.snapshot().length > millis(4_900)
+    });
+    player.seek(millis(3_000)).unwrap();
+    wait_until(&player, "the seek", |p| {
+        let position = p.snapshot().position;
+        position > millis(3_000) && position < millis(3_600)
+    });
+    assert_eq!(next_event(&events), started("b.mid", true));
+    assert_eq!(next_event(&events), EventKind::Finished);
+    drop(player);
+    let heard = fs::read(&out).unwrap();
+    assert!(heard.iter().any(|byte| *byte != 0), "only silence");
+}
+
+#[test]
+#[ignore = "needs a system without the FluidSynth plugin of GStreamer"]
+fn midi_without_the_plugin_names_what_is_missing() {
+    let dir = Dir::new("no-midi");
+    let a = dir.path("a.mid");
+    write_midi(&a, &[60]);
+    let (sender, events) = channel();
+    let player = Player::new(clocked(), sender).unwrap();
+    player.play(media(&a), None).unwrap();
+    match next_event(&events) {
+        EventKind::Failed {
+            problem: Problem::MissingDecoder(name),
+            ..
+        } => assert!(name.contains("midi"), "{name}"),
+        other => panic!("unexpected {other:?}"),
+    }
 }
