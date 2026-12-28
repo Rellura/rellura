@@ -13,6 +13,8 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 - An option in the settings shows where each file is, below every track.
 - The key `d` and a button show likely duplicates: tracks with the same title and
   artist and nearly the same length. Rellura never deletes one.
+- The settings list the folders of the collection, and each can be removed from it.
+  The files stay on the disk.
 
 ## 0.1.0
 
