@@ -19,6 +19,7 @@ mod gui;
 mod location;
 mod media_controls;
 pub mod room;
+mod selection;
 mod session;
 mod settings;
 pub mod text;

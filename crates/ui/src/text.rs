@@ -70,6 +70,19 @@ impl Lang {
         }
     }
 
+    /// `3 selected`, and how many of them a search hides.
+    #[must_use]
+    pub fn selected(self, count: usize, hidden: usize) -> String {
+        let all = self.grouped(count);
+        let part = self.grouped(hidden);
+        match (self, hidden) {
+            (Self::De, 0) => format!("{all} ausgewählt"),
+            (Self::En, 0) => format!("{all} selected"),
+            (Self::De, _) => format!("{all} ausgewählt, {part} davon ausgeblendet"),
+            (Self::En, _) => format!("{all} selected, {part} of them hidden"),
+        }
+    }
+
     /// Thousands separated as usual in the language.
     fn grouped(self, number: usize) -> String {
         let separator = match self {
@@ -265,6 +278,19 @@ mod tests {
         assert_eq!(Lang::De.file_size(34_512_345), "34,5 MB");
         assert_eq!(Lang::En.file_size(999_999), "1.0 MB");
         assert_eq!(Lang::En.file_size(1_200_000_000), "1.2 GB");
+    }
+
+    #[test]
+    fn the_selection_names_hidden_tracks_only_when_there_are_some() {
+        assert_eq!(Lang::En.selected(3, 0), "3 selected");
+        assert_eq!(
+            Lang::En.selected(1_200, 2),
+            "1,200 selected, 2 of them hidden"
+        );
+        assert_eq!(
+            Lang::De.selected(3, 1),
+            "3 ausgewählt, 1 davon ausgeblendet"
+        );
     }
 
     /// The literals after `start` in `text`, up to the closing quote.

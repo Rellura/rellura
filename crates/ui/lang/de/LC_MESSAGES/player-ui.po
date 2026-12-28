@@ -24,6 +24,9 @@ msgstr "Abbrechen"
 msgid "Choose a folder, and its music appears here."
 msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
 
+msgid "Ctrl"
+msgstr "Strg"
+
 msgid "Details of the file"
 msgstr "Einzelheiten zur Datei"
 
@@ -47,6 +50,9 @@ msgstr "Ablageort"
 
 msgid "Match contrast to the light in the room"
 msgstr "Kontrast an Umgebungslicht anpassen"
+
+msgid "Menu of the selection"
+msgstr "Menü zur Auswahl"
 
 msgid "Next"
 msgstr "Nächster"
@@ -114,8 +120,17 @@ msgstr "Suchen"
 msgid "Select"
 msgstr "Auswählen"
 
+msgid "Select all"
+msgstr "Alle auswählen"
+
+msgid "Select several"
+msgstr "Mehrere auswählen"
+
 msgid "Settings"
 msgstr "Einstellungen"
+
+msgid "Shift"
+msgstr "Umschalt"
 
 msgid "Show where each file is"
 msgstr "Ablageort jeder Datei zeigen"
