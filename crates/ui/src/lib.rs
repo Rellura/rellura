@@ -13,6 +13,7 @@ pub mod art;
 mod catalog;
 mod controller;
 pub mod covers;
+mod duplicates;
 mod folder_dialog;
 mod gui;
 mod location;

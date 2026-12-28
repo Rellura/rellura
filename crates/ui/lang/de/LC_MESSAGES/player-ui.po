@@ -33,6 +33,9 @@ msgstr "10 Sekunden springen"
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
 
+msgid "Likely duplicates"
+msgstr "Vermutlich doppelt"
+
 msgid "Location"
 msgstr "Ablageort"
 
@@ -45,11 +48,17 @@ msgstr "Nächster"
 msgid "Next, previous"
 msgstr "Nächster, vorheriger"
 
+msgid "No duplicates"
+msgstr "Nichts doppelt"
+
 msgid "No music yet"
 msgstr "Noch keine Musik"
 
 msgid "No title, artist, or album matches “{}”."
 msgstr "Kein Titel, Künstler oder Album passt zu „{}“."
+
+msgid "No two tracks have the same title and artist and nearly the same length."
+msgstr "Keine zwei Stücke haben denselben Titel und Künstler und fast dieselbe Länge."
 
 msgid "Nothing found"
 msgstr "Nichts gefunden"
