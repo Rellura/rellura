@@ -102,10 +102,30 @@ impl Drop for Listener {
     }
 }
 
+/// The next event about the music. Names of outputs have a test of their own.
 // The failure names the line of the caller, not this one.
 #[track_caller]
 fn next_event(events: &Receiver<Event>) -> EventKind {
-    events.recv_timeout(WAIT).expect("an event").kind
+    loop {
+        let kind = events.recv_timeout(WAIT).expect("an event").kind;
+        if !matches!(kind, EventKind::OutputChanged { .. }) {
+            return kind;
+        }
+    }
+}
+
+/// Waits until this output, or none, is announced.
+#[track_caller]
+fn wait_for_name(events: &Receiver<Event>, name: Option<&str>) {
+    let begin = Instant::now();
+    loop {
+        let left = WAIT.saturating_sub(begin.elapsed());
+        let kind = events.recv_timeout(left).expect("the new name").kind;
+        if matches!(&kind, EventKind::OutputChanged { output } if output.as_deref() == name) {
+            return;
+        }
+        println!("skipped {kind:?}");
+    }
 }
 
 #[track_caller]
@@ -180,7 +200,9 @@ fn lost_outputs_pause_and_never_skip_a_track() {
         s.state == PlaybackState::Playing && s.position > held.position
     });
     assert!(
-        events.try_recv().is_err(),
+        events
+            .try_iter()
+            .all(|event| matches!(event.kind, EventKind::OutputChanged { .. })),
         "the same track was announced twice"
     );
 }
@@ -284,4 +306,33 @@ fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
     plug_in();
     shell("pactl set-default-sink usb");
     assert_eq!(next_event(&events), EventKind::OutputReturned);
+}
+
+/// The window sleeps while nothing plays, so it has to be told.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn the_name_of_the_output_is_announced_while_paused() {
+    only_on_a_private_server();
+    let song = Song::new("name");
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    // Before anything was played.
+    wait_for_name(&events, Some("USB"));
+    player.play(song.media("a"), None).unwrap();
+    wait_until(&player, "plays on USB", |s| s.position.get() > 300_000_000);
+    player.pause().unwrap();
+    wait_until(&player, "pauses", |s| s.state == PlaybackState::Paused);
+
+    unplug();
+    wait_for_name(&events, Some("Speakers"));
+    assert_eq!(player.snapshot().output.as_deref(), Some("Speakers"));
+    shell("pactl unload-module $(pactl list short modules | grep sink_name=speakers | cut -f1)");
+    wait_for_name(&events, None);
+    // The server puts a sink that discards everything in its place.
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(player.snapshot().output, None);
+    plug_in();
+    wait_for_name(&events, Some("USB"));
+    // The user paused, so a device that comes back starts nothing.
+    assert_eq!(player.snapshot().state, PlaybackState::Paused);
 }

@@ -66,6 +66,10 @@ player pauses instead, so pulled headphones do not continue on the speakers.
   the next play. No track is skipped, because none is to blame.
 - No sound server at all: reported, instead of playing into a discarding sink.
 
+The window sleeps while nothing plays, so every change of the default is an event
+(`OutputChanged`). PipeWire offers `auto_null`, a sink that discards the sound,
+when no device is left. It counts as no output.
+
 An analog jack is a port of a card that stays present. Pulling it is not noticed.
 
 `scripts/test-output-loss.sh` checks this on a private sound server, and
