@@ -8,11 +8,11 @@ Step 3 is running: contributions and version 0.1.0, see
 1. Code of conduct and issue forms: done.
 2. Add a folder from the window (#10): done.
 3. Keep the name of the output up to date while nothing plays (#22): done.
-4. Notice returning headphones without the PipeWire plugin (#13): the
-   cause is known and the player names the missing plugin. The packages have to
+4. Notice returning headphones without the PipeWire plugin (#13): done. The
+   cause is in ADR 0002, the player names the missing plugin, and the packages
    require it.
-5. Packages for Fedora and Debian: next.
-6. A release from a tag.
+5. Packages for Fedora and Debian: done.
+6. A release from a tag: next.
 
 Before the release, the two-hour run has to pass (#14).
 
@@ -20,6 +20,15 @@ Changes reach `main` only through pull requests with green `check` and `signoff`
 also for the maintainer. This was tried: #7 (a mistake), #8 (no sign-off), and a
 direct push were all refused. The first nightly run on other systems was
 green.
+
+## Packages
+
+- `scripts/build-rpm.sh` and `scripts/build-deb.sh` build them, see
+  `docs/BUILDING.md`. `scripts/test-package.sh` tries one in a fresh container.
+- The `.deb` is built on Debian 13 and also runs on Ubuntu 26.04.
+- Libraries that the window loads while it runs are listed by hand in both
+  packages. A new version of Slint can need another one.
+- COPR was not tried, because it needs an account.
 
 ## Adding a folder
 
