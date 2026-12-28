@@ -1,0 +1,34 @@
+name: Idea
+description: Something is missing or could be better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The [roadmap](https://github.com/Rellura/rellura/blob/main/ROADMAP.md) shows what is planned, and the [scope](https://github.com/Rellura/rellura/blob/main/docs/adr/0006-scope.md) what is left out on purpose, and why.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is difficult today?
+      description: The situation, not the solution yet.
+      placeholder: When I listen to an album, I cannot see which tracks come next.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you manage until now?
+      description: Another player, a detour, or not at all.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Would you like to work on it?
+      description: Not a condition. Please wait for an answer here before you write code.
+      options:
+        - label: Yes, I would like to try.
