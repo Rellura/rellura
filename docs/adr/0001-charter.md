@@ -7,8 +7,9 @@ It is not a port of `Song`, the streaming clients, or a video player.
 
 - Playback. Local files start promptly, play gaplessly, and a long run ends
   without an underrun or a process abort.
-- Output. The default profile is `Adaptive`: the system mixer, with no device
-  chooser. Advanced profiles name which stage may touch the samples.
+- Output. The default profile is `Adaptive`: the system mixer, on the
+  output of the system. The player can choose another output, for itself only.
+  Advanced profiles name which stage may touch the samples.
 - Response. Filtering the library does not run on the audio path.
 - Appearance. Cover, type, and transport carry the window. Little chrome.
   Dark only, see ADR 0005. Motion is only on a track change, and it
