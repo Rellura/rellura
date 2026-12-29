@@ -11,6 +11,8 @@ export component IconButton {
     in property <image> icon;
     in property <string> label;
     in property <bool> enabled: true;
+    // Switched on.
+    in property <bool> checked;
     // The one main button of the window.
     in property <bool> primary;
     in property <length> size: 40px;
@@ -54,7 +56,7 @@ export component IconButton {
         height: self.width;
         source: root.icon;
         opacity: root.enabled ? 1 : 0.4;
-        tint: root.primary ? Theme.on-accent : (touch.has-hover ? Theme.ink : Theme.soft);
+        tint: root.primary ? Theme.on-accent : root.checked ? Theme.accent : (touch.has-hover ? Theme.ink : Theme.soft);
     }
 
     touch := TouchArea {

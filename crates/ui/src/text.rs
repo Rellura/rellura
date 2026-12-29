@@ -58,6 +58,18 @@ impl Lang {
         }
     }
 
+    /// `4 likely duplicates`
+    #[must_use]
+    pub(crate) fn duplicates(self, count: usize) -> String {
+        let all = self.grouped(count);
+        match self {
+            // Without a track there is a sentence in the middle of the list.
+            _ if count == 0 => String::new(),
+            Self::De => format!("{all} vermutlich doppelt"),
+            Self::En => format!("{all} likely duplicates"),
+        }
+    }
+
     /// Thousands separated as usual in the language.
     fn grouped(self, number: usize) -> String {
         let separator = match self {

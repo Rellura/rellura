@@ -12,7 +12,7 @@ Fedora and Debian.
 1. **Media keys** and the player controls of the desktop (MPRIS, #23, done).
 2. **Selecting several tracks**, with a menu on right click (#24): play next
    (#38), and show in the file manager (#37).
-3. **Where a file is** (#25, done), and likely duplicates (#35).
+3. **Where a file is** (#25, done), and likely duplicates (#35, done).
 4. **Folders:** browse the collection as it lies on the disk (#26), and remove a
    folder from the collection (#36).
 5. **Playlists** that survive a restart, a scan, and missing files (#12, #27).

@@ -20,6 +20,7 @@ use crate::art::{for_background, tile, Rgb};
 use crate::catalog::ListedTrack;
 use crate::controller::Controller;
 use crate::covers::{CoverLoader, LoadedCover};
+use crate::duplicates;
 use crate::folder_dialog::choose_folder;
 use crate::location::{locate_collection, open_collection};
 use crate::media_controls::{Command, MediaControls, NowPlaying, Playback, Status};
@@ -123,22 +124,41 @@ struct App {
 
 impl App {
     fn reload(&mut self, ui: &MainWindow) -> Result<(), LibraryError> {
-        let selected = usize::try_from(ui.get_selected())
-            .ok()
-            .and_then(|row| self.shown_track(row))
-            .map(|track| track.id);
+        let selected = self.selected_track(ui);
         let tracks = self.library.all_tracks()?;
         self.catalog = Rc::new(tracks.into_iter().map(ListedTrack::from).collect());
         ui.set_collection_empty(self.catalog.is_empty());
         self.show_matches(ui)?;
-        // The same track stays selected, wherever it is now.
-        let row = (0..self.shown.len())
-            .find(|row| self.shown_track(*row).map(|track| track.id) == selected);
+        self.select_track(ui, selected);
+        Ok(())
+    }
+
+    /// Selects this track if it is on screen, wherever it is now.
+    fn select_track(&self, ui: &MainWindow, id: Option<i64>) {
+        let row =
+            (0..self.shown.len()).find(|row| self.shown_track(*row).map(|track| track.id) == id);
         if let Some(row) = row.and_then(|row| i32::try_from(row).ok()) {
             ui.set_selected(row);
             ui.invoke_reveal_selected();
         }
-        Ok(())
+    }
+
+    fn selected_track(&self, ui: &MainWindow) -> Option<i64> {
+        let row = usize::try_from(ui.get_selected()).ok()?;
+        Some(self.shown_track(row)?.id)
+    }
+
+    /// Switches between the collection and its likely duplicates.
+    fn toggle_duplicates(&mut self, ui: &MainWindow) {
+        let selected = self.selected_track(ui);
+        ui.set_duplicates_only(!ui.get_duplicates_only());
+        match self.show_matches(ui) {
+            Ok(()) => {
+                ui.invoke_reveal_selected();
+                self.select_track(ui, selected);
+            }
+            Err(error) => ui.set_library_status(error.to_string().into()),
+        }
     }
 
     fn filter(&mut self, ui: &MainWindow, query: &str) {
@@ -151,17 +171,30 @@ impl App {
     fn show_matches(&mut self, ui: &MainWindow) -> Result<(), LibraryError> {
         let ids = self.library.search(&self.query)?;
         let matches = |track: &ListedTrack| ids.as_ref().is_none_or(|ids| ids.contains(&track.id));
-        self.shown = Rc::new(
+        let shown: Vec<usize> = if ui.get_duplicates_only() {
+            // One hit brings its copies along: they are what one looks for.
+            duplicates::groups(&self.catalog)
+                .into_iter()
+                .filter(|group| group.iter().any(|index| matches(&self.catalog[*index])))
+                .flatten()
+                .collect()
+        } else {
             (0..self.catalog.len())
                 .filter(|index| matches(&self.catalog[*index]))
-                .collect(),
-        );
+                .collect()
+        };
+        self.shown = Rc::new(shown);
         ui.set_tracks(ModelRc::new(ShownTracks {
             catalog: self.catalog.clone(),
             shown: self.shown.clone(),
         }));
         ui.set_selected(0);
-        ui.set_count_text(self.lang.count(self.shown.len(), self.catalog.len()).into());
+        let count = if ui.get_duplicates_only() {
+            self.lang.duplicates(self.shown.len())
+        } else {
+            self.lang.count(self.shown.len(), self.catalog.len())
+        };
+        ui.set_count_text(count.into());
         self.mark_current(ui);
         Ok(())
     }
@@ -825,6 +858,14 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
             ui.invoke_reveal_selected();
             if let Err(error) = app.settings.set_shows_paths(show) {
                 ui.set_library_status(app.lang.setting_not_saved(&error.to_string()).into());
+            }
+        }
+    });
+    ui.on_duplicates_toggled({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut().toggle_duplicates(&ui);
             }
         }
     });

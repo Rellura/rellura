@@ -6,7 +6,7 @@ and a workflow for the release. The maintainer publishes it, see
 [BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
 
 Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done: media
-keys (#23), and where a file is (#25). Selecting several tracks (#24) lies on the
+keys (#23), where a file is (#25), and likely duplicates (#35). Selecting several tracks (#24) lies on the
 branch `select-tracks`, not merged. Play next (#38), the file manager (#37), and
 folders (#26) need it.
 
@@ -29,6 +29,13 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
   its end, the panel shows all of it.
 - The arrow keys move between the switches of the settings. A new switch needs a
   row number in `window.slint`.
+
+## Likely duplicates
+
+- `crates/ui/src/duplicates.rs` compares title, artist, and length (up to two
+  seconds apart). Tracks without an artist or a length are left out.
+- A search in this view shows the whole group as soon as one of its tracks matches.
+- The view is a filter of the same list and always shows the paths.
 
 ## Packages
 
