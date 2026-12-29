@@ -120,6 +120,21 @@ impl Library {
         rows.collect::<Result<Vec<_>, _>>().map_err(Into::into)
     }
 
+    /// Remembers a folder for the next scans and returns its real path.
+    ///
+    /// Nothing is read yet, so this is quick. A folder that cannot be opened is
+    /// refused, because every later scan would fail on it.
+    pub fn add_folder(&self, folder: &Path) -> Result<PathBuf, LibraryError> {
+        let failed = |error| LibraryError::Io(folder.to_owned(), error);
+        let real = std::fs::canonicalize(folder).map_err(failed)?;
+        std::fs::read_dir(&real).map_err(failed)?;
+        let text = real
+            .to_str()
+            .ok_or_else(|| failed(std::io::Error::other("the path is not valid UTF-8")))?;
+        self.remember_folder(text)?;
+        Ok(real)
+    }
+
     pub(crate) fn remember_folder(&self, folder: &str) -> Result<(), LibraryError> {
         self.connection.execute(
             "INSERT OR IGNORE INTO folders (path) VALUES (?1)",

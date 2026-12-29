@@ -4,8 +4,8 @@ In this order. There are no dates.
 
 ## Version 0.1.0
 
-Contributions, adding a folder from the window (#10), and packages for Fedora
-and Debian.
+Contributions, adding a folder from the window (#10, done), and packages for
+Fedora and Debian.
 
 ## Version 0.2.0
 

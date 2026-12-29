@@ -182,6 +182,35 @@ fn the_year_is_kept_however_the_date_is_written() {
 }
 
 #[test]
+fn a_folder_is_added_once_whichever_way_leads_to_it() {
+    let dir = Dir::new("add-folder");
+    let music = dir.path("Müsik und mehr/x").parent().unwrap().to_owned();
+    symlink(&music, dir.path("link")).unwrap();
+    let library = Library::open(&dir.path("collection.db")).unwrap();
+
+    assert_eq!(library.add_folder(&music).unwrap(), music);
+    assert_eq!(library.add_folder(&music).unwrap(), music);
+    assert_eq!(library.add_folder(&dir.path("link")).unwrap(), music);
+    // Another connection sees it at once: the scan has its own.
+    let other = Library::open(&dir.path("collection.db")).unwrap();
+    assert_eq!(other.folders().unwrap(), [music]);
+    assert!(library.is_empty().unwrap(), "nothing is read yet");
+}
+
+#[test]
+fn a_folder_that_cannot_be_opened_is_not_added() {
+    let dir = Dir::new("add-nothing");
+    let library = Library::in_memory().unwrap();
+    let file = dir.path("song.wav");
+    write_song(&file, "Song", "A", "B", 1);
+    for wrong in [file, dir.path("missing")] {
+        let error = library.add_folder(&wrong).unwrap_err();
+        assert!(matches!(error, LibraryError::Io(path, _) if path == wrong));
+    }
+    assert!(library.folders().unwrap().is_empty());
+}
+
+#[test]
 fn links_in_a_circle_end_and_count_each_file_once() {
     let dir = Dir::new("circle");
     write_song(&dir.path("m/sub/a.wav"), "A", "X", "Y", 1);

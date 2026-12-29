@@ -13,6 +13,10 @@ fontconfig.
 `pipewire-gstreamer` is how Rellura notices that headphones are back. Without it,
 music still pauses when they go away, but does not resume by itself.
 
+Adding a folder in the window needs `xdg-desktop-portal` with a file chooser,
+which GNOME and KDE bring along. Without it, the window names the command for the
+terminal.
+
 Other distributions have the same libraries under other names. For Debian 13,
 Ubuntu 26.04, and Arch they are listed in `.github/workflows/nightly.yml`. There
 the build and the tests are checked, not yet the sound on real devices.

@@ -38,11 +38,12 @@ only. Rust 1.96 or newer is needed. For other systems and codecs see
 ## Use
 
 ```sh
-rellura scan ~/Music   # add a folder, once
 rellura                # open the window
+rellura scan ~/Music   # add a folder without the window
 ```
 
-The window looks for new and changed files each time it opens. Enter plays the
+In the window, the button with the folder or the key `o` adds a folder. The
+window looks for new and changed files each time it opens. Enter plays the
 selected track and queues the ones below it. `rellura help` lists the commands
 for the terminal.
 
