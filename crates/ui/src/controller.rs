@@ -23,6 +23,7 @@ pub trait Deck {
     fn set_next(&self, generation: u64, next: Option<&ListedTrack>) -> Result<(), PlayerError>;
     fn pause(&self) -> Result<(), PlayerError>;
     fn resume(&self) -> Result<(), PlayerError>;
+    fn stop(&self) -> Result<(), PlayerError>;
     fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError>;
     fn set_volume(&self, volume: f64) -> Result<(), PlayerError>;
     fn snapshot(&self) -> PlayerSnapshot;
@@ -50,6 +51,10 @@ impl Deck for Player {
 
     fn resume(&self) -> Result<(), PlayerError> {
         Player::resume(self)
+    }
+
+    fn stop(&self) -> Result<(), PlayerError> {
+        Player::stop(self)
     }
 
     fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError> {
@@ -136,6 +141,22 @@ impl<D: Deck> Controller<D> {
             }
         }
         true
+    }
+
+    /// Whether something plays now, or is about to.
+    pub fn is_playing(&self) -> bool {
+        self.deck.snapshot().state == PlaybackState::Playing
+    }
+
+    /// Ends playback. The track stays loaded, and plays from its start again.
+    pub fn stop(&mut self) {
+        self.note(self.deck.stop());
+    }
+
+    /// Whether [`Self::next`] has somewhere to go.
+    pub fn has_next(&self) -> bool {
+        let next = self.queue.position().map(|index| index + 1);
+        next.is_some_and(|index| self.queue.get(index).is_some())
     }
 
     pub fn next(&mut self) {
@@ -308,6 +329,10 @@ mod tests {
             self.log.borrow_mut().push("resume".into());
             Ok(())
         }
+        fn stop(&self) -> Result<(), PlayerError> {
+            self.log.borrow_mut().push("stop".into());
+            Ok(())
+        }
         fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError> {
             self.log.borrow_mut().push(format!("seek {}", to.get()));
             Ok(())
@@ -475,6 +500,18 @@ mod tests {
         c.on_event(event(1, elsewhere));
         assert!(c.problem().is_some_and(|text| text.contains("Speakers")));
         assert_eq!(log(&c), ["play a then b"]);
+    }
+
+    #[test]
+    fn a_stopped_track_plays_from_its_start_again() {
+        let mut c = playing(&["a", "b"], 1);
+        assert!(c.is_playing() && !c.has_next());
+        c.stop();
+        c.deck.state.set(Some(PlaybackState::Empty));
+        assert!(!c.is_playing());
+        c.toggle();
+        assert_eq!(log(&c), ["play b then -", "stop", "play b then -"]);
+        assert!(playing(&["a", "b"], 0).has_next());
     }
 
     #[test]

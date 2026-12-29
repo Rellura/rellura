@@ -11,15 +11,16 @@ A quiet, dark music player for the files on your disk. For Linux.
 - **No surprises on the speakers.** When USB or Bluetooth headphones go away,
   playback pauses. It resumes when they return. An analog jack is not noticed yet.
 - **Fast.** The window lists a large collection and searches it as you type.
-- **Keyboard first.** Press `?` for all keys.
+- **Keyboard first.** Press `?` for all keys. Media keys and the player controls of
+  the desktop work too.
 - **Your files stay as they are.** Rellura reads music and never writes to it.
 
 English and German, following the language of your desktop.
 
 ## Status
 
-Early. It plays, searches, and updates a collection. Playlists and media keys are
-missing, see the [roadmap](ROADMAP.md).
+Early. It plays, searches, and updates a collection. Playlists are missing, see
+the [roadmap](ROADMAP.md).
 
 ## Install
 

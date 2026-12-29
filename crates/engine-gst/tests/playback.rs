@@ -217,6 +217,21 @@ fn pause_holds_the_position_and_resume_continues_from_it() {
 }
 
 #[test]
+fn a_stopped_track_does_not_keep_its_position() {
+    let dir = Dir::new("stop");
+    let a = dir.path("a.wav");
+    write_wav(&a, 44_100, &ramp(1, 200_000));
+    let (sender, _events) = channel();
+    let player = Player::new(clocked(), sender).unwrap();
+    player.play(media(&a), None).unwrap();
+    wait_until(&player, "plays", |p| p.snapshot().position > millis(200));
+    player.stop().unwrap();
+    wait_until(&player, "stops", |p| {
+        p.snapshot().state == PlaybackState::Empty && p.snapshot().position == millis(0)
+    });
+}
+
+#[test]
 fn seek_moves_forward_and_back_even_after_the_next_track_was_handed_over() {
     let dir = Dir::new("seek");
     let (a, b) = (dir.path("a.wav"), dir.path("b.wav"));

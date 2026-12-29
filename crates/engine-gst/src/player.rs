@@ -539,6 +539,7 @@ impl Worker {
                 self.halt(gst::State::Ready);
                 self.transport.stop();
                 self.current = None;
+                lock(&self.snapshot).position = Nanoseconds::default();
             }
             Request::Seek(to) => self.seek(to),
             Request::Volume(volume) => {
