@@ -83,6 +83,12 @@ sentence. Without a sound font the message is the same.
   list.
 - Tried on a private sound server with virtual devices, not with real ones.
 
+## Names of the buttons
+
+`tooltip.slint` draws the name of the button under a resting pointer, for every
+`IconButton`. The first one waits for half a second, the next one almost not at all. A
+button that is switched off shows none.
+
 ## Packages
 
 - `scripts/build-rpm.sh` and `scripts/build-deb.sh` build them, see

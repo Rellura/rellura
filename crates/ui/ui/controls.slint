@@ -1,4 +1,5 @@
 import { Theme } from "theme.slint";
+import { Tooltip } from "tooltip.slint";
 
 export component Icon inherits Image {
     in property <color> tint: Theme.soft;
@@ -16,6 +17,8 @@ export component IconButton {
     // The one main button of the window.
     in property <bool> primary;
     in property <length> size: 40px;
+    // The pointer rests here, and the name is not shown yet.
+    property <bool> waiting;
     callback clicked();
 
     width: root.size;
@@ -62,7 +65,24 @@ export component IconButton {
     touch := TouchArea {
         enabled: root.enabled;
         clicked => {
+            root.waiting = false;
+            Tooltip.hide();
             root.clicked();
+        }
+        changed has-hover => {
+            root.waiting = self.has-hover;
+            if (!self.has-hover) {
+                Tooltip.hide();
+            }
+        }
+    }
+
+    Timer {
+        interval: Tooltip.delay;
+        running: root.waiting;
+        triggered => {
+            root.waiting = false;
+            Tooltip.show(root.label, root.absolute-position.x + root.width / 2, root.absolute-position.y, root.absolute-position.y + root.height);
         }
     }
 }

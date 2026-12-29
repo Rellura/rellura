@@ -5,6 +5,7 @@ import { Cover, CoverArt } from "cover.slint";
 import { EmptyList, Track, TrackRow } from "track_list.slint";
 import { MenuAction, MenuEntry, TrackMenu } from "menu.slint";
 import { PlayerBar } from "player_bar.slint";
+import { TooltipLayer } from "tooltip.slint";
 import { OutputList } from "outputs.slint";
 import { FolderList, RemoveQuestion } from "folders.slint";
 import { Details, DetailsPanel } from "details.slint";
@@ -310,7 +311,7 @@ export component MainWindow inherits Window {
             }
             IconButton {
                 icon: @image-url("icons/refresh.svg");
-                label: @tr("Update");
+                label: @tr("Update the collection");
                 enabled: !root.scanning;
                 clicked => {
                     root.rescan();
@@ -872,5 +873,10 @@ export component MainWindow inherits Window {
                 root.answer-removal(remove);
             }
         }
+    }
+
+    TooltipLayer {
+        width: 100%;
+        height: 100%;
     }
 }
