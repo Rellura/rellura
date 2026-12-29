@@ -70,6 +70,12 @@ The window sleeps while nothing plays, so every change of the default is an even
 (`OutputChanged`). PipeWire offers `auto_null`, a sink that discards the sound,
 when no device is left. It counts as no output.
 
+All this needs the device source of `pipewire-gstreamer`. The PulseAudio source of
+GStreamer (seen in 1.28.10) asks for the default only when a device comes or goes.
+The server moves the default a moment later, so the source is always one change
+behind, and misses a change of the default alone. The player then says that it
+cannot resume by itself. Our packages require the plugin.
+
 An analog jack is a port of a card that stays present. Pulling it is not noticed.
 
 `scripts/test-output-loss.sh` checks this on a private sound server, and

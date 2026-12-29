@@ -26,6 +26,8 @@ pub trait Deck {
     fn seek(&self, to: Nanoseconds) -> Result<(), PlayerError>;
     fn set_volume(&self, volume: f64) -> Result<(), PlayerError>;
     fn snapshot(&self) -> PlayerSnapshot;
+    /// Whether playback goes on by itself when a lost output is back.
+    fn notices_returns(&self) -> bool;
 }
 
 fn media(track: &ListedTrack) -> Result<Media, PlayerError> {
@@ -60,6 +62,10 @@ impl Deck for Player {
 
     fn snapshot(&self) -> PlayerSnapshot {
         Player::snapshot(self)
+    }
+
+    fn notices_returns(&self) -> bool {
+        Player::notices_returns(self)
     }
 }
 
@@ -192,7 +198,11 @@ impl<D: Deck> Controller<D> {
                 self.play_follower()
             }
             EventKind::OutputLost { output } => {
-                self.problem = Some(self.lang.output_lost(&output));
+                self.problem = Some(if self.deck.notices_returns() {
+                    self.lang.output_lost(&output)
+                } else {
+                    self.lang.output_lost_without_plugin(&output)
+                });
                 true
             }
             EventKind::OutputReturned => {
@@ -271,6 +281,7 @@ mod tests {
         generation: Cell<u64>,
         state: Cell<Option<PlaybackState>>,
         position: Cell<i64>,
+        plugin_missing: Cell<bool>,
     }
 
     fn name(track: Option<&ListedTrack>) -> &str {
@@ -311,6 +322,9 @@ mod tests {
                 length: Nanoseconds::from_secs(100),
                 ..PlayerSnapshot::default()
             }
+        }
+        fn notices_returns(&self) -> bool {
+            !self.plugin_missing.get()
         }
     }
 
@@ -461,6 +475,18 @@ mod tests {
         c.on_event(event(1, elsewhere));
         assert!(c.problem().is_some_and(|text| text.contains("Speakers")));
         assert_eq!(log(&c), ["play a then b"]);
+    }
+
+    #[test]
+    fn a_missing_plugin_is_named_when_it_matters() {
+        let mut c = playing(&["a"], 0);
+        c.deck.plugin_missing.set(true);
+        let lost = EventKind::OutputLost {
+            output: "USB".into(),
+        };
+        c.on_event(event(1, lost));
+        let problem = c.problem().unwrap();
+        assert!(problem.contains("USB") && problem.contains("PipeWire plugin"));
     }
 
     #[test]

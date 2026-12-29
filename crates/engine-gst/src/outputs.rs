@@ -239,6 +239,16 @@ pub(crate) fn stream_device(pipeline: &gst::Pipeline) -> Option<String> {
         .filter(|device| !device.is_empty())
 }
 
+/// Whether the devices tell which output is the default right now.
+///
+/// Only the source from the package `pipewire-gstreamer` does. The PulseAudio one
+/// (seen in GStreamer 1.28.10) asks for the default only when a device comes or
+/// goes, and is told the old one, because the server moves on a moment later. So a
+/// returned device never looks like the default.
+pub(crate) fn default_is_current() -> bool {
+    gst::DeviceProviderFactory::find("pipewiredeviceprovider").is_some()
+}
+
 /// Outputs of the sound server.
 ///
 /// On PipeWire two sources list the same devices, and each has a flaw

@@ -8,8 +8,10 @@ Step 3 is running: contributions and version 0.1.0, see
 1. Code of conduct and issue forms: done.
 2. Add a folder from the window (#10): done.
 3. Keep the name of the output up to date while nothing plays (#22): done.
-4. Notice returning headphones without the PipeWire plugin (#13): next.
-5. Packages for Fedora and Debian.
+4. Notice returning headphones without the PipeWire plugin (#13): the
+   cause is known and the player names the missing plugin. The packages have to
+   require it.
+5. Packages for Fedora and Debian: next.
 6. A release from a tag.
 
 Before the release, the two-hour run has to pass (#14).

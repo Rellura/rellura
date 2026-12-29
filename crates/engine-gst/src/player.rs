@@ -20,7 +20,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use player_core::{Nanoseconds, PlaybackState, TrackId, Transport};
 
-use crate::outputs::{read_devices, stream_device, OutputChange, OutputWatch};
+use crate::outputs::{default_is_current, read_devices, stream_device, OutputChange, OutputWatch};
 
 const REQUEST_LIMIT: usize = 64;
 /// Position is read at most thirty times a second, and only while playing.
@@ -180,6 +180,7 @@ pub struct Player {
     bus: gst::Bus,
     generation: AtomicU64,
     snapshot: Arc<Mutex<PlayerSnapshot>>,
+    notices_returns: bool,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -255,6 +256,7 @@ impl Player {
             bus,
             generation: AtomicU64::new(0),
             snapshot,
+            notices_returns: default_is_current(),
             thread: Some(thread),
         })
     }
@@ -298,6 +300,11 @@ impl Player {
 
     pub fn snapshot(&self) -> PlayerSnapshot {
         lock(&self.snapshot).clone()
+    }
+
+    /// Whether playback goes on by itself when a lost output is back.
+    pub fn notices_returns(&self) -> bool {
+        self.notices_returns
     }
 
     fn send(&self, request: Request) -> Result<(), PlayerError> {

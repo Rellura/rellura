@@ -12,6 +12,9 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 - Desktop entry, icon, and `scripts/install.sh`.
 - `rellura` without a command opens the window.
 
+- The player says when it cannot resume by itself after headphones went away,
+  because the PipeWire plugin for GStreamer is missing.
+
 ### Changed
 
 - The player is called Rellura, and its command `rellura`. Collection and
