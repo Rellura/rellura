@@ -6,7 +6,9 @@ and a workflow for the release. The maintainer publishes it, see
 [BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
 
 Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done: media
-keys (#23). Next: selecting several tracks (#24).
+keys (#23), and where a file is (#25). Selecting several tracks (#24) lies on the
+branch `select-tracks`, not merged. Play next (#38), the file manager (#37), and
+folders (#26) need it.
 
 Changes reach `main` on GitHub only through pull requests with green `check` and
 `signoff`, also for the maintainer.
@@ -18,6 +20,15 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
 - Not offered: raising the window, quitting, covers, shuffle, and repeat.
 - Tried with `playerctl` in a headless session. The media keys of GNOME and KDE
   were not tried.
+
+## Where a file is
+
+- `read_details` in `crates/library/src/details.rs` reads one file when the panel
+  opens, on a thread of its own. Nothing of it is stored.
+- The option for the list is `list_shows_paths` in the settings. A long path loses
+  its end, the panel shows all of it.
+- The arrow keys move between the switches of the settings. A new switch needs a
+  row number in `window.slint`.
 
 ## Packages
 

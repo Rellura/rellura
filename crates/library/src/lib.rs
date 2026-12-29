@@ -7,12 +7,14 @@
 #![forbid(unsafe_code)]
 
 mod cover;
+mod details;
 mod error;
 mod scan;
 mod schema;
 mod store;
 
 pub use cover::read_cover;
+pub use details::{read_details, FileDetails};
 pub use error::LibraryError;
 pub use scan::{read_tags, Scan, ScanProblem, ScanProgress, ScanReport, Tag};
 pub use schema::adopt_collection;

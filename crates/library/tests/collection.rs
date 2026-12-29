@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use lofty::config::WriteOptions;
 use lofty::tag::{Accessor, ItemKey, Tag as FileTag, TagExt, TagType};
-use player_library::{adopt_collection, Library, LibraryError, Scan, ScanReport};
+use player_library::{adopt_collection, read_details, Library, LibraryError, Scan, ScanReport};
 use rusqlite::Connection;
 
 struct Dir(PathBuf);
@@ -453,4 +453,27 @@ fn fifty_thousand_tracks_filter_within_a_few_frames() {
         println!("{query}: {hits} in {elapsed:?}");
         assert!(elapsed < Duration::from_millis(50), "{query}: {elapsed:?}");
     }
+}
+
+#[test]
+fn the_details_come_from_the_content_and_a_missing_file_is_an_error() {
+    let dir = Dir::new("read-details");
+    let song = dir.path("song.wav");
+    write_song(&song, "One", "Ada", "X", 1);
+    // The ending is wrong on purpose.
+    let renamed = dir.path("song.mp3");
+    fs::rename(&song, &renamed).unwrap();
+    let details = read_details(&renamed).unwrap();
+    assert_eq!(details.format, Some("WAV"));
+    assert_eq!(details.sample_rate_hz, Some(44_100));
+    assert_eq!(details.bit_depth, Some(16));
+    assert_eq!(details.size_bytes, fs::metadata(&renamed).unwrap().len());
+
+    let noise = dir.path("noise.flac");
+    fs::write(&noise, b"not music").unwrap();
+    let details = read_details(&noise).unwrap();
+    assert_eq!((details.format, details.size_bytes), (None, 9));
+
+    let missing = read_details(&dir.path("gone.flac")).unwrap_err();
+    assert!(missing.to_string().contains("gone.flac"), "{missing}");
 }

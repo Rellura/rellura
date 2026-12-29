@@ -1,0 +1,91 @@
+import { Theme } from "theme.slint";
+
+export struct Details {
+    title: string,
+    path: string,
+    // Empty when the file does not say.
+    format: string,
+    sample-rate: string,
+    bit-depth: string,
+    size: string,
+    // Why the file could not be read.
+    problem: string,
+}
+
+component Line {
+    in property <string> name;
+    in property <string> value;
+    accessible-role: text;
+    accessible-label: root.name + ": " + root.value;
+    HorizontalLayout {
+        spacing: 16px;
+        Text {
+            width: 110px;
+            text: root.name;
+            color: Theme.soft;
+            font-size: 14px;
+        }
+        Text {
+            text: root.value;
+            color: Theme.ink;
+            font-size: 14px;
+            // A path has few spaces to break at.
+            wrap: char-wrap;
+        }
+    }
+}
+
+export component DetailsPanel {
+    in property <Details> details;
+    height: lines.preferred-height;
+
+    Rectangle {
+        background: Theme.raised;
+        border-radius: 16px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 48px;
+        drop-shadow-color: #000000c0;
+    }
+
+    // Clicks on the panel do not close it.
+    TouchArea { }
+
+    lines := VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        Text {
+            text: root.details.title;
+            color: Theme.ink;
+            font-size: 17px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Line {
+            name: @tr("Location");
+            value: root.details.path;
+        }
+        if root.details.format != "": Line {
+            name: @tr("Format");
+            value: root.details.format;
+        }
+        if root.details.sample-rate != "": Line {
+            name: @tr("Sample rate");
+            value: root.details.sample-rate;
+        }
+        if root.details.bit-depth != "": Line {
+            name: @tr("Bit depth");
+            value: root.details.bit-depth;
+        }
+        if root.details.size != "": Line {
+            name: @tr("Size");
+            value: root.details.size;
+        }
+        if root.details.problem != "": Text {
+            text: root.details.problem;
+            color: Theme.accent;
+            font-size: 14px;
+            wrap: word-wrap;
+        }
+    }
+}

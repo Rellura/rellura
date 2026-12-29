@@ -8,6 +8,9 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 
 - Media keys, the lock screen, and the player controls of the desktop reach
   Rellura (MPRIS).
+- The key `i` and a button show the details of a file: location, format, sample
+  rate, bit depth, and size.
+- An option in the settings shows where each file is, below every track.
 
 ## 0.1.0
 

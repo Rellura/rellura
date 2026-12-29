@@ -15,14 +15,26 @@ msgstr "Ordner hinzufügen"
 msgid "Back to the list"
 msgstr "Zurück zur Liste"
 
+msgid "Bit depth"
+msgstr "Bittiefe"
+
 msgid "Choose a folder, and its music appears here."
 msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
+
+msgid "Details of the file"
+msgstr "Einzelheiten zur Datei"
+
+msgid "Format"
+msgstr "Format"
 
 msgid "Jump 10 seconds"
 msgstr "10 Sekunden springen"
 
 msgid "Keyboard shortcuts"
 msgstr "Tastenkürzel"
+
+msgid "Location"
+msgstr "Ablageort"
 
 msgid "Match contrast to the light in the room"
 msgstr "Kontrast an Umgebungslicht anpassen"
@@ -69,6 +81,9 @@ msgstr "Position"
 msgid "Previous"
 msgstr "Vorheriger"
 
+msgid "Sample rate"
+msgstr "Abtastrate"
+
 msgid "Search"
 msgstr "Suchen"
 
@@ -77,6 +92,12 @@ msgstr "Auswählen"
 
 msgid "Settings"
 msgstr "Einstellungen"
+
+msgid "Show where each file is"
+msgstr "Ablageort jeder Datei zeigen"
+
+msgid "Size"
+msgstr "Größe"
 
 msgid "Space"
 msgstr "Leertaste"

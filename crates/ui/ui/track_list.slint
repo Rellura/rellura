@@ -7,6 +7,7 @@ export struct Track {
     album: string,
     title: string,
     length: string,
+    path: string,
 }
 
 component PlayingMark {
@@ -28,6 +29,7 @@ component PlayingMark {
 export component TrackRow {
     in property <Track> track;
     in property <bool> selected;
+    in property <bool> show-path;
     in property <bool> current;
     in property <bool> playing;
     callback clicked();
@@ -64,6 +66,12 @@ export component TrackRow {
             text: root.track.artist + (root.track.album == "" || root.track.artist == "" ? "" : "  ·  ") + root.track.album;
             color: root.selected ? Theme.soft : Theme.faint;
             font-size: 12px;
+            overflow: elide;
+        }
+        if root.show-path: Text {
+            text: root.track.path;
+            color: Theme.faint;
+            font-size: 11px;
             overflow: elide;
         }
     }

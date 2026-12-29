@@ -2,7 +2,7 @@
 //! Slint window. One toolkit. The list is a `ListView`, so only visible rows are built.
 
 use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use player_core::{Nanoseconds, PlaybackState};
 use player_engine_gst::{Event, Output, Player, PlayerSnapshot};
-use player_library::{Library, LibraryError, Scan};
+use player_library::{read_details, FileDetails, Library, LibraryError, Scan};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, Timer, TimerMode};
 
 use crate::art::{for_background, tile, Rgb};
@@ -58,6 +58,7 @@ impl Model for ShownTracks {
             album: track.album.as_str().into(),
             title: track.display_title().into(),
             length: track.duration.map(length_text).unwrap_or_default().into(),
+            path: track.path.as_str().into(),
         })
     }
 
@@ -262,6 +263,33 @@ impl App {
         self.rescan(ui);
     }
 
+    /// Opens the panel for the file in this row. The file is read on its own
+    /// thread, because a slow disk must not hold up the window.
+    fn show_details(&self, ui: &MainWindow, row: i32) {
+        let track = usize::try_from(row)
+            .ok()
+            .and_then(|row| self.shown_track(row));
+        let Some(track) = track else { return };
+        ui.set_details(Details {
+            title: track.display_title().into(),
+            path: track.path.as_str().into(),
+            ..Details::default()
+        });
+        ui.set_details_open(true);
+        let (lang, path, ui) = (self.lang, track.path.clone(), ui.as_weak());
+        std::thread::spawn(move || {
+            let result = read_details(Path::new(&path));
+            // Fails only when the window is gone.
+            let _ = ui.upgrade_in_event_loop(move |ui| {
+                let shown = ui.get_details();
+                // The panel may be for another file by now.
+                if shown.path.as_str() == path {
+                    ui.set_details(details_for(lang, shown, result));
+                }
+            });
+        });
+    }
+
     fn play_shown(&mut self, index: i32) {
         if let Ok(index) = usize::try_from(index) {
             let tracks = self.shown_tracks().cloned().collect();
@@ -373,6 +401,35 @@ pub fn art_for(track: &ListedTrack, cover: Option<LoadedCover>) -> (CoverArt, Co
         dark: color(tile.dark),
     };
     (art, color(light))
+}
+
+fn details_for(lang: Lang, shown: Details, read: Result<FileDetails, LibraryError>) -> Details {
+    match read {
+        Ok(file) => Details {
+            format: file.format.unwrap_or_default().into(),
+            sample_rate: file
+                .sample_rate_hz
+                .map(|hz| lang.sample_rate(hz))
+                .unwrap_or_default()
+                .into(),
+            bit_depth: file
+                .bit_depth
+                .map(|bits| format!("{bits} bit"))
+                .unwrap_or_default()
+                .into(),
+            size: lang.file_size(file.size_bytes).into(),
+            ..shown
+        },
+        // The path is in the panel already.
+        Err(LibraryError::Io(_, error)) => Details {
+            problem: error.to_string().into(),
+            ..shown
+        },
+        Err(error) => Details {
+            problem: error.to_string().into(),
+            ..shown
+        },
+    }
 }
 
 fn color(rgb: Rgb) -> Color {
@@ -544,6 +601,7 @@ pub fn run_gui() -> ExitCode {
     let (media, commands) = media_controls(&ui);
     let settings = Settings::load();
     ui.set_follow_room(settings.follows_room());
+    ui.set_show_paths(settings.shows_paths());
     let room = room_watch(&ui, settings.follows_room());
     let app = Rc::new(RefCell::new(App {
         lang,
@@ -754,6 +812,27 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
                 .follow(if follow { Follow::On } else { Follow::Off });
             if let Err(error) = app.settings.set_follows_room(follow) {
                 ui.set_library_status(app.lang.setting_not_saved(&error.to_string()).into());
+            }
+        }
+    });
+    ui.on_show_paths_toggled({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move || {
+            let Some(ui) = ui.upgrade() else { return };
+            let show = !ui.get_show_paths();
+            let mut app = app.borrow_mut();
+            ui.set_show_paths(show);
+            ui.invoke_reveal_selected();
+            if let Err(error) = app.settings.set_shows_paths(show) {
+                ui.set_library_status(app.lang.setting_not_saved(&error.to_string()).into());
+            }
+        }
+    });
+    ui.on_show_details({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move |row| {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow().show_details(&ui, row);
             }
         }
     });

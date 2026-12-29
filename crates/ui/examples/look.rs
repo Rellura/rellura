@@ -51,6 +51,7 @@ fn show(ui: &MainWindow, tracks: &[&ListedTrack], current: usize) {
             artist: track.artist.as_str().into(),
             album: track.album.as_str().into(),
             length: clock(track.duration).into(),
+            path: track.path.as_str().into(),
         })
         .collect();
     let now = rows[current].clone();

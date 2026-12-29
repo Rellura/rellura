@@ -75,6 +75,35 @@ impl Lang {
         text
     }
 
+    /// `44.1 kHz`
+    pub(crate) fn sample_rate(self, hz: u32) -> String {
+        let khz = f64::from(hz) / 1000.0;
+        format!("{} kHz", self.decimal(khz.to_string()))
+    }
+
+    /// `34.5 MB`, in steps of a thousand like the file manager.
+    pub(crate) fn file_size(self, bytes: u64) -> String {
+        const KB: f64 = 1e3;
+        const MB: f64 = 1e6;
+        const GB: f64 = 1e9;
+        let size = bytes as f64;
+        // From the point where rounding would show 1000 of the smaller unit.
+        let (value, unit) = match size {
+            _ if size >= 999.95 * MB => (size / GB, "GB"),
+            _ if size >= 999.95 * KB => (size / MB, "MB"),
+            _ if size >= KB => (size / KB, "kB"),
+            _ => return format!("{bytes} Byte"),
+        };
+        format!("{} {unit}", self.decimal(format!("{value:.1}")))
+    }
+
+    fn decimal(self, number: String) -> String {
+        match self {
+            Self::De => number.replace('.', ","),
+            Self::En => number,
+        }
+    }
+
     /// The title of the folder dialog.
     pub(crate) fn add_folder(self) -> &'static str {
         match self {
@@ -202,6 +231,18 @@ mod tests {
         assert_eq!(Lang::De.count(0, 1_234_567), "0 von 1.234.567 Stücken");
         assert_eq!(Lang::En.count(1, 1), "1 track");
         assert_eq!(Lang::En.count(37, 11_515), "37 of 11,515 tracks");
+    }
+
+    #[test]
+    fn sizes_and_rates_are_short_and_use_the_comma_of_the_language() {
+        assert_eq!(Lang::En.sample_rate(44_100), "44.1 kHz");
+        assert_eq!(Lang::De.sample_rate(44_100), "44,1 kHz");
+        assert_eq!(Lang::En.sample_rate(48_000), "48 kHz");
+        assert_eq!(Lang::En.file_size(12), "12 Byte");
+        assert_eq!(Lang::En.file_size(2_048), "2.0 kB");
+        assert_eq!(Lang::De.file_size(34_512_345), "34,5 MB");
+        assert_eq!(Lang::En.file_size(999_999), "1.0 MB");
+        assert_eq!(Lang::En.file_size(1_200_000_000), "1.2 GB");
     }
 
     /// The literals after `start` in `text`, up to the closing quote.
