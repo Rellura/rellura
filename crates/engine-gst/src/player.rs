@@ -103,6 +103,9 @@ pub enum EventKind {
     /// The device is back, but the system plays this stream on `output`.
     /// Playback stays paused until the user wants it there.
     OutputElsewhere { output: String },
+    /// Another output is the default now, or none is left. Also sent while nothing
+    /// plays, so the name on screen stays right.
+    OutputChanged { output: Option<String> },
 }
 
 /// `GST_DEBUG=player-outputs:5` prints every look at the devices.
@@ -624,7 +627,7 @@ impl Worker {
             CAT,
             "stream on {stream:?}, change {change:?}, devices {devices:?}"
         );
-        lock(&self.snapshot).output = self.outputs.name().map(str::to_owned);
+        self.publish_output();
         match change {
             Some(OutputChange::Lost(output)) => {
                 self.returning = None;
@@ -651,6 +654,15 @@ impl Worker {
                 }
             }
             None => {}
+        }
+    }
+
+    /// Tells the window when the name changed. It asks for nothing while it rests.
+    fn publish_output(&self) {
+        let output = self.outputs.name().map(str::to_owned);
+        let before = std::mem::replace(&mut lock(&self.snapshot).output, output.clone());
+        if before != output {
+            self.emit(EventKind::OutputChanged { output });
         }
     }
 

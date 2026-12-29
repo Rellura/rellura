@@ -203,6 +203,8 @@ impl<D: Deck> Controller<D> {
                 self.problem = Some(self.lang.output_elsewhere(&output));
                 true
             }
+            // The name is in the snapshot, which the window draws after each event.
+            EventKind::OutputChanged { .. } => true,
             // A follower can be named just after a very short track ran out.
             EventKind::Finished => self.play_follower(),
         }

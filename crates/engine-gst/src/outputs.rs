@@ -22,6 +22,10 @@ const ARRIVING: Duration = Duration::from_secs(5);
 /// and the stream to leave it. That is not another loss.
 const SETTLING: Duration = Duration::from_secs(2);
 
+/// PipeWire and PulseAudio offer this sink, "Dummy Output", when no other is left.
+/// It discards the sound, so it counts as no output.
+const NO_OUTPUT: &str = "auto_null";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutputDevice {
     /// Stable while the device exists. The name on screen is not unique.
@@ -256,6 +260,9 @@ pub(crate) fn read_devices(monitor: &gst::DeviceMonitor) -> Vec<OutputDevice> {
         let Ok(key) = properties.get::<String>("node.name") else {
             continue;
         };
+        if key == NO_OUTPUT {
+            continue;
+        }
         match found.iter_mut().find(|known| known.key == key) {
             Some(known) => known.listed_by += 1,
             None => found.push(OutputDevice {

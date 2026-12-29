@@ -289,9 +289,8 @@ impl App {
             self.show_track(ui, &track);
         }
         ui.set_playing(playing);
-        if let Some(output) = &snapshot.output {
-            ui.set_device(output.as_str().into());
-        }
+        // Empty without an output, so the name of one that is gone does not stay.
+        ui.set_device(snapshot.output.unwrap_or_default().into());
         ui.set_length_text(clock(snapshot.length).into());
         ui.set_seekable(
             snapshot.length.get() > 0 && (playing || snapshot.state == PlaybackState::Paused),
