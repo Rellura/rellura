@@ -477,3 +477,46 @@ fn the_details_come_from_the_content_and_a_missing_file_is_an_error() {
     let missing = read_details(&dir.path("gone.flac")).unwrap_err();
     assert!(missing.to_string().contains("gone.flac"), "{missing}");
 }
+
+#[test]
+fn a_removed_folder_takes_only_its_own_tracks_along() {
+    let dir = Dir::new("remove-folder");
+    for (name, title) in [
+        ("m/pop/a.wav", "Pop"),
+        ("m/jazz/b.wav", "Jazz"),
+        ("m2/c.wav", "Neighbour"),
+    ] {
+        write_song(&dir.path(name), title, "Ada", "X", 1);
+    }
+    let song = fs::read(dir.path("m/pop/a.wav")).unwrap();
+    let mut library = Library::in_memory().unwrap();
+    for folder in ["m", "m/jazz", "m2"] {
+        scan(&mut library, &dir.0.join(folder));
+    }
+    assert_eq!(library.remove_folder(&dir.0.join("m")).unwrap(), 1);
+    let mut left = titles(&library);
+    left.sort();
+    assert_eq!(left, ["Jazz", "Neighbour"], "Jazz has a folder of its own");
+    assert_eq!(found(&library, "pop"), 0, "the search forgets it too");
+    let folders = library.folders().unwrap();
+    assert_eq!(folders, [dir.0.join("m/jazz"), dir.0.join("m2")]);
+    for folder in folders {
+        scan(&mut library, &folder);
+    }
+    assert_eq!(library.len().unwrap(), 2, "a scan does not bring it back");
+    assert_eq!(fs::read(dir.path("m/pop/a.wav")).unwrap(), song);
+}
+
+#[test]
+fn a_folder_inside_another_one_leaves_its_tracks_there() {
+    let dir = Dir::new("remove-inner");
+    write_song(&dir.path("m/jazz/b.wav"), "Jazz", "Ada", "X", 1);
+    let mut library = Library::in_memory().unwrap();
+    scan(&mut library, &dir.0.join("m"));
+    scan(&mut library, &dir.0.join("m/jazz"));
+    assert_eq!(library.remove_folder(&dir.0.join("m/jazz")).unwrap(), 0);
+    assert_eq!(titles(&library), ["Jazz"]);
+    // The folder does not have to exist any more, and an unknown one is nothing.
+    assert_eq!(library.remove_folder(Path::new("/gone")).unwrap(), 0);
+    assert_eq!(library.len().unwrap(), 1);
+}

@@ -6,7 +6,8 @@ and a workflow for the release. The maintainer publishes it, see
 [BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
 
 Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done: media
-keys (#23), where a file is (#25), and likely duplicates (#35). Selecting several tracks (#24) lies on the
+keys (#23), where a file is (#25), and likely duplicates (#35),
+and removing a folder (#36). Selecting several tracks (#24) lies on the
 branch `select-tracks`, not merged. Play next (#38), the file manager (#37), and
 folders (#26) need it.
 
@@ -55,7 +56,9 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
 - The dialog gets no parent window, so the desktop does not tie the two together.
 - The tests use an invented portal. The maintainer tried the window on GNOME, and
   the GTK dialog was tried in a headless session. KDE was not tried.
-- A folder cannot be removed yet, see #36.
+- `Library::remove_folder` takes one out again. Tracks below another folder of the
+  collection stay. A scan stores its folder again, so `App::remove_folder` stops a
+  running one first and starts it again for the rest.
 
 ## Decided
 

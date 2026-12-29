@@ -70,6 +70,8 @@ export component IconButton {
 // A button with words, for the one thing to do in an empty view.
 export component TextButton {
     in property <string> text;
+    // The way out, next to the button that does something.
+    in property <bool> quiet;
     in property <bool> enabled: true;
     callback clicked();
 
@@ -96,7 +98,7 @@ export component TextButton {
 
     Rectangle {
         border-radius: self.height / 2;
-        background: touch.has-hover && root.enabled ? Theme.accent.brighter(12%) : Theme.accent;
+        background: root.quiet ? (touch.has-hover ? Theme.line : transparent) : (touch.has-hover && root.enabled ? Theme.accent.brighter(12%) : Theme.accent);
         border-width: focus.has-focus ? 2px : 0px;
         border-color: Theme.ink;
         opacity: root.enabled ? 1 : 0.4;
@@ -105,7 +107,7 @@ export component TextButton {
         }
         words := Text {
             text: root.text;
-            color: Theme.on-accent;
+            color: root.quiet ? Theme.ink : Theme.on-accent;
             font-size: 14px;
             font-weight: 600;
         }

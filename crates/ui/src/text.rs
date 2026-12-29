@@ -124,6 +124,16 @@ impl Lang {
         }
     }
 
+    pub(crate) fn folder_removed(self, tracks: usize) -> String {
+        let count = self.grouped(tracks);
+        match (self, tracks) {
+            (Self::De, 1) => "Ordner entfernt, 1 Stück weniger".to_owned(),
+            (Self::En, 1) => "Folder removed, 1 track fewer".to_owned(),
+            (Self::De, _) => format!("Ordner entfernt, {count} Stücke weniger"),
+            (Self::En, _) => format!("Folder removed, {count} tracks fewer"),
+        }
+    }
+
     pub(crate) fn no_folder_yet(self) -> &'static str {
         match self {
             Self::De => "Noch kein Ordner, Taste o fügt einen hinzu",

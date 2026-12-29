@@ -14,7 +14,10 @@ use std::time::Duration;
 use player_core::{Nanoseconds, PlaybackState};
 use player_engine_gst::{Event, Output, Player, PlayerSnapshot};
 use player_library::{read_details, FileDetails, Library, LibraryError, Scan};
-use slint::{Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, Timer, TimerMode};
+use slint::{
+    Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, SharedString, Timer, TimerMode,
+    VecModel,
+};
 
 use crate::art::{for_background, tile, Rgb};
 use crate::catalog::ListedTrack;
@@ -76,6 +79,8 @@ struct ScanQueue {
     running: bool,
     /// Added since the last scan began.
     added: Vec<PathBuf>,
+    /// The running scan was stopped early and has to be made up for.
+    again: bool,
 }
 
 impl ScanQueue {
@@ -92,7 +97,13 @@ impl ScanQueue {
     /// Returns whether another scan has to follow.
     fn finish(&mut self) -> bool {
         self.running = false;
-        !self.added.is_empty()
+        std::mem::take(&mut self.again) || !self.added.is_empty()
+    }
+
+    /// Forgets a folder that was removed. A scan under way was stopped for that.
+    fn removed(&mut self, folder: &Path) {
+        self.added.retain(|added| added != folder);
+        self.again = self.running;
     }
 }
 
@@ -128,9 +139,34 @@ impl App {
         let tracks = self.library.all_tracks()?;
         self.catalog = Rc::new(tracks.into_iter().map(ListedTrack::from).collect());
         ui.set_collection_empty(self.catalog.is_empty());
+        self.show_folders(ui)?;
         self.show_matches(ui)?;
         self.select_track(ui, selected);
         Ok(())
+    }
+
+    fn show_folders(&self, ui: &MainWindow) -> Result<(), LibraryError> {
+        let folders = self.library.folders()?;
+        let names: Vec<SharedString> = folders
+            .iter()
+            .map(|folder| folder.display().to_string().into())
+            .collect();
+        ui.set_folders(ModelRc::new(VecModel::from(names)));
+        Ok(())
+    }
+
+    /// Takes a folder out of the collection. Its files are not touched.
+    fn remove_folder(&mut self, ui: &MainWindow, folder: &Path) {
+        // A running scan would store the folder again. Dropping it waits for the
+        // file it reads, and `scan-finished` starts it anew for the rest.
+        self.scan = None;
+        self.scans.removed(folder);
+        let removed = self.library.remove_folder(folder);
+        let message = match removed.and_then(|count| self.reload(ui).map(|()| count)) {
+            Ok(count) => self.lang.folder_removed(count),
+            Err(error) => error.to_string(),
+        };
+        ui.set_library_status(message.into());
     }
 
     /// Selects this track if it is on screen, wherever it is now.
@@ -293,6 +329,10 @@ impl App {
     /// Scans the folders from the dialog, now or after the scan under way.
     fn take_folders(&mut self, ui: &MainWindow) {
         self.scans.added.extend(self.folder_answers.1.try_iter());
+        // Not only after the scan: a wrong folder should be easy to take back.
+        if let Err(error) = self.show_folders(ui) {
+            ui.set_library_status(error.to_string().into());
+        }
         self.rescan(ui);
     }
 
@@ -893,6 +933,15 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
             }
         }
     });
+    ui.on_remove_folder({
+        let (ui, app) = (ui.as_weak(), app.clone());
+        move |folder| {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut()
+                    .remove_folder(&ui, Path::new(folder.as_str()));
+            }
+        }
+    });
     ui.on_scan_finished({
         let (ui, app) = (ui.as_weak(), app.clone());
         move || {
@@ -982,6 +1031,20 @@ mod tests {
         assert!(scans.finish());
         assert_eq!(scans.begin(), Some(vec!["/new".into()]));
         assert!(!scans.finish(), "and only one");
+    }
+
+    #[test]
+    fn removing_a_folder_during_a_scan_starts_the_scan_again_without_it() {
+        let mut scans = ScanQueue::default();
+        scans.begin();
+        scans.added.push("/wrong".into());
+        scans.removed(Path::new("/wrong"));
+        assert!(scans.finish(), "the other folders were cut short");
+        assert_eq!(scans.begin(), Some(vec![]));
+        assert!(!scans.finish());
+        scans.removed(Path::new("/other"));
+        scans.begin();
+        assert!(!scans.finish(), "nothing ran, nothing to repeat");
     }
 
     #[test]

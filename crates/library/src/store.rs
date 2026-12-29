@@ -135,6 +135,35 @@ impl Library {
         Ok(real)
     }
 
+    /// Forgets a folder and its tracks, and returns how many. The files stay.
+    ///
+    /// Tracks below another folder of the collection stay as well. The folder does
+    /// not have to exist, so one on a lost drive can be removed.
+    pub fn remove_folder(&mut self, folder: &Path) -> Result<usize, LibraryError> {
+        let Some(text) = folder.to_str() else {
+            // Only valid UTF-8 is ever stored.
+            return Ok(0);
+        };
+        let transaction = self.connection.transaction()?;
+        let known = transaction.execute("DELETE FROM folders WHERE path = ?1", params![text])?;
+        if known == 0 {
+            return Ok(0);
+        }
+        // The same range as in `known_files`, for the folder and for the others.
+        let removed = transaction.execute(
+            "DELETE FROM tracks
+             WHERE provider = 'local'
+                 AND track_id > rtrim(?1, '/') || '/' AND track_id < rtrim(?1, '/') || '0'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM folders
+                     WHERE track_id > rtrim(path, '/') || '/'
+                         AND track_id < rtrim(path, '/') || '0')",
+            params![text],
+        )?;
+        transaction.commit()?;
+        Ok(removed)
+    }
+
     pub(crate) fn remember_folder(&self, folder: &str) -> Result<(), LibraryError> {
         self.connection.execute(
             "INSERT OR IGNORE INTO folders (path) VALUES (?1)",
