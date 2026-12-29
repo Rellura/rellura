@@ -2,18 +2,16 @@
 
 Follows [Keep a Changelog](https://keepachangelog.com).
 
-## Unreleased
+## 0.1.0
 
 ### Added
 
 - A button and the key `o` add a folder from the window. Before, this needed the
   terminal.
 - The window speaks English and German, following the desktop.
-- Packages for Fedora 45, Debian 13, and Ubuntu 26.04 can be built with
-  `scripts/build-rpm.sh` and `scripts/build-deb.sh`.
+- Packages for Fedora 45, Debian 13, and Ubuntu 26.04.
 - Desktop entry, icon, and `scripts/install.sh`.
 - `rellura` without a command opens the window.
-
 - The player says when it cannot resume by itself after headphones went away,
   because the PipeWire plugin for GStreamer is missing.
 

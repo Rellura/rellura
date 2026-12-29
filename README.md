@@ -18,12 +18,25 @@ English and German, following the language of your desktop.
 
 ## Status
 
-Early. It plays, searches, and updates a collection. Playlists, media keys, and
-ready-made packages are missing, see the [roadmap](ROADMAP.md).
+Early. It plays, searches, and updates a collection. Playlists and media keys are
+missing, see the [roadmap](ROADMAP.md).
 
 ## Install
 
-There are no packages yet, so build it from source. On Fedora:
+Packages for Fedora 45, Debian 13, and Ubuntu 26.04 are on the
+[releases page](https://github.com/Rellura/rellura/releases), for x86_64. In the
+folder of the download:
+
+```sh
+sudo dnf install ./rellura-*.x86_64.rpm   # Fedora
+sudo apt install ./rellura_*_amd64.deb    # Debian and Ubuntu
+```
+
+Updates do not come by themselves yet.
+
+### From source
+
+On Fedora, in a copy of this repository:
 
 ```sh
 sudo dnf install cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel \
@@ -31,9 +44,8 @@ sudo dnf install cargo gcc gstreamer1-devel gstreamer1-plugins-base-devel \
 sh scripts/install.sh
 ```
 
-Run this in a copy of this repository. It installs into `~/.local`, for you
-only. Rust 1.96 or newer is needed. For other systems and codecs see
-[docs/BUILDING.md](docs/BUILDING.md).
+It installs into `~/.local`, for you only. Rust 1.96 or newer is needed. For other
+systems and codecs see [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Use
 
