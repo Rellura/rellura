@@ -5,11 +5,16 @@ folder (#10), the name of the output (#22), returning headphones (#13), packages
 and a workflow for the release. The maintainer publishes it, see
 [BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
 
-Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done: media
-keys (#23), where a file is (#25), and likely duplicates (#35),
-and removing a folder (#36). Selecting several tracks (#24) lies on the
-branch `select-tracks`, not merged. Play next (#38), the file manager (#37), and
-folders (#26) need it.
+Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
+
+- media keys (#23)
+- where a file is, and its details (#25)
+- likely duplicates (#35)
+- removing a folder (#36)
+- the database in steps (#12)
+
+Selecting several tracks (#24) lies on the branch `select-tracks`, not merged. Play
+next (#38), the file manager (#37), folders (#26), and playlists (#27) need it.
 
 Changes reach `main` on GitHub only through pull requests with green `check` and
 `signoff`, also for the maintainer.
@@ -37,6 +42,12 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
   seconds apart). Tracks without an artist or a length are left out.
 - A search in this view shows the whole group as soon as one of its tracks matches.
 - The view is a filter of the same list and always shows the paths.
+
+## Database
+
+`STEPS` in `crates/library/src/schema.rs` holds one step per version. An older file
+goes through all it is missing in one transaction, with one backup before. The
+version is still 1. Playlists (#27) add the next step.
 
 ## Packages
 
@@ -83,7 +94,7 @@ Changes reach `main` on GitHub only through pull requests with green `check` and
 
 ## Open
 
-See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #12
+See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #24
 first, reading M3U needs #11, and packages need #13. USB audio devices (#39) wait
 until the other issues are done.
 `deny.toml` holds an exception for a security advisory that has to go again, see

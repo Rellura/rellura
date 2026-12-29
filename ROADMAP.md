@@ -15,7 +15,7 @@ Fedora and Debian.
 3. **Where a file is** (#25, done), and likely duplicates (#35, done).
 4. **Folders:** browse the collection as it lies on the disk (#26), and remove a
    folder from the collection (#36, done).
-5. **Playlists** that survive a restart, a scan, and missing files (#12, #27).
+5. **Playlists** that survive a restart, a scan, and missing files (#12, done, and #27).
 6. **More audio formats** (#28), and MIDI with an optional plugin (#29).
 7. **Choosing the output** in the player (#30).
 8. **Covers and metadata** from listed sources, on request (#31). Writing them

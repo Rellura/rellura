@@ -11,7 +11,13 @@ use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
 
 use crate::error::LibraryError;
 
-pub(crate) const LATEST: i64 = 1;
+/// Changes the tables from one version to the next.
+type Step = fn(&Connection) -> Result<(), rusqlite::Error>;
+
+/// The step at place `n` leads from version `n` to `n + 1`. A step that was in a
+/// release never changes again, because files in the wild went through it. New
+/// tables get a new step at the end.
+const STEPS: &[Step] = &[from_0_to_1];
 
 /// Version 0 is the first table, from before versions were written.
 const V1_TABLES: &str = "
@@ -73,46 +79,65 @@ fn has_tracks(connection: &Connection) -> Result<bool, rusqlite::Error> {
     )
 }
 
-/// Brings a database to [`LATEST`]. An existing collection is copied to a backup
-/// next to `file` first. `file` is `None` for a database in memory.
+/// Version 0 had one table and no search. A new file has no table at all.
+fn from_0_to_1(connection: &Connection) -> Result<(), rusqlite::Error> {
+    if has_tracks(connection)? {
+        connection.execute_batch(
+            "DROP INDEX IF EXISTS idx_tracks_artist;
+             DROP INDEX IF EXISTS idx_tracks_album;
+             DROP INDEX IF EXISTS idx_tracks_title;
+             ALTER TABLE tracks RENAME TO tracks_v0;",
+        )?;
+        connection.execute_batch(V1_TABLES)?;
+        connection.execute_batch(
+            "INSERT INTO tracks (id, provider, track_id, title, artist, album)
+             SELECT id, 'local', path, title, artist, album FROM tracks_v0;
+             DROP TABLE tracks_v0;",
+        )?;
+    } else {
+        connection.execute_batch(V1_TABLES)?;
+    }
+    connection.execute_batch(V1_SEARCH)
+}
+
+/// Brings a database to the version of the last step. An existing collection is
+/// copied to a backup next to `file` first. `file` is `None` for a database in
+/// memory.
 pub(crate) fn migrate(
     connection: &mut Connection,
     file: Option<&Path>,
 ) -> Result<(), LibraryError> {
+    run_steps(connection, file, STEPS)
+}
+
+fn run_steps(
+    connection: &mut Connection,
+    file: Option<&Path>,
+    steps: &[Step],
+) -> Result<(), LibraryError> {
+    let latest = steps.len() as i64;
     let found = version(connection)?;
-    if found > LATEST {
+    if found > latest {
         return Err(LibraryError::NewerSchema {
             found,
-            known: LATEST,
+            known: latest,
         });
     }
-    if found == LATEST {
+    if found == latest {
         return Ok(());
     }
     if let (Some(file), true) = (file, has_tracks(connection)?) {
         copy_into(connection, &free_backup_name(file, found))?;
     }
     // Immediate: a second player that starts now waits, then sees the new version.
+    // One transaction for all steps, so a failure in the last undoes the first.
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if version(&transaction)? == found {
-        if has_tracks(&transaction)? {
-            transaction.execute_batch(
-                "DROP INDEX IF EXISTS idx_tracks_artist;
-                 DROP INDEX IF EXISTS idx_tracks_album;
-                 DROP INDEX IF EXISTS idx_tracks_title;
-                 ALTER TABLE tracks RENAME TO tracks_v0;",
-            )?;
-            transaction.execute_batch(V1_TABLES)?;
-            transaction.execute_batch(
-                "INSERT INTO tracks (id, provider, track_id, title, artist, album)
-                 SELECT id, 'local', path, title, artist, album FROM tracks_v0;
-                 DROP TABLE tracks_v0;",
-            )?;
-        } else {
-            transaction.execute_batch(V1_TABLES)?;
-        }
-        transaction.execute_batch(V1_SEARCH)?;
-        transaction.pragma_update(None, "user_version", LATEST)?;
+    let done = usize::try_from(version(&transaction)?).unwrap_or(0);
+    for step in steps.iter().skip(done) {
+        step(&transaction)?;
+    }
+    if done < steps.len() {
+        transaction.pragma_update(None, "user_version", latest)?;
     }
     transaction.commit()?;
     Ok(())
@@ -172,5 +197,95 @@ pub(crate) fn create_parent(file: &Path) -> Result<(), LibraryError> {
             std::fs::create_dir_all(parent).map_err(|e| LibraryError::Io(parent.to_owned(), e))
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two versions that do not exist, to try more than one step.
+    const FUTURE: &[Step] = &[
+        from_0_to_1,
+        |connection| {
+            connection.execute_batch(
+                "CREATE TABLE future (note TEXT); INSERT INTO future VALUES ('two');",
+            )
+        },
+        |connection| connection.execute_batch("INSERT INTO future VALUES ('three');"),
+    ];
+
+    /// A collection with one track, as version `version` left it.
+    fn collection(version: usize) -> Connection {
+        let mut connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE tracks (id INTEGER PRIMARY KEY, source TEXT NOT NULL,
+                     path TEXT NOT NULL UNIQUE, artist TEXT NOT NULL DEFAULT '',
+                     album TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '');
+                 INSERT INTO tracks (source, path, title) VALUES ('local-file', '/a', 'One');",
+            )
+            .unwrap();
+        run_steps(&mut connection, None, &FUTURE[..version]).unwrap();
+        connection
+    }
+
+    fn notes(connection: &Connection) -> i64 {
+        connection
+            .query_row("SELECT count(*) FROM future", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn every_version_goes_through_the_steps_it_is_missing_and_no_other() {
+        for start in 0..=FUTURE.len() {
+            let mut connection = collection(start);
+            assert_eq!(version(&connection).unwrap(), start as i64);
+            run_steps(&mut connection, None, FUTURE).unwrap();
+            assert_eq!(version(&connection).unwrap(), 3, "from {start}");
+            assert_eq!(notes(&connection), 2, "each step once, from {start}");
+            let title: String = connection
+                .query_row("SELECT title FROM tracks", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(title, "One", "from {start}");
+        }
+    }
+
+    #[test]
+    fn a_new_file_takes_the_same_way() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        run_steps(&mut connection, None, FUTURE).unwrap();
+        assert_eq!(notes(&connection), 2);
+    }
+
+    #[test]
+    fn a_failing_step_undoes_the_ones_before() {
+        let broken: &[Step] = &[FUTURE[0], FUTURE[1], |connection| {
+            connection.execute_batch("INSERT INTO nowhere VALUES (1);")
+        }];
+        let mut connection = collection(0);
+        assert!(run_steps(&mut connection, None, broken).is_err());
+        assert_eq!(version(&connection).unwrap(), 0);
+        let source: String = connection
+            .query_row("SELECT source FROM tracks", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(source, "local-file", "the old table is back");
+    }
+
+    #[test]
+    fn the_backup_holds_the_version_before_all_steps() {
+        let dir = std::env::temp_dir().join(format!("steps-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("c.db");
+        copy_into(&collection(1), &file).unwrap();
+        let mut connection = Connection::open(&file).unwrap();
+        run_steps(&mut connection, Some(&file), FUTURE).unwrap();
+        let backup = Connection::open(dir.join("c.db.v1.bak")).unwrap();
+        assert_eq!(version(&backup).unwrap(), 1);
+        assert!(
+            !dir.join("c.db.v2.bak").exists(),
+            "one backup, not one per step"
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
