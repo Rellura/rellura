@@ -39,6 +39,30 @@ sh scripts/install.sh             # release build into ~/.local
 PREFIX=/usr DESTDIR=/tmp/package sh scripts/install.sh   # for packagers
 ```
 
+## Build packages
+
+```sh
+sh scripts/build-rpm.sh           # on Fedora 45, needs rpm-build and zstd
+sh scripts/build-deb.sh           # on Debian 13, needs dpkg-dev and rustup
+sh scripts/test-package.sh FILE   # in a fresh container only
+```
+
+The packages are written to `target/package`. A tag as an argument, such as
+`v0.1.0-rc.1`, gives a version that sorts before 0.1.0. Only committed files are
+packed. The source RPM holds all crates, so COPR builds it without a network.
+
+Both use `scripts/install.sh`. They carry the licenses of all built-in libraries,
+collected by `scripts/third-party-licenses.py`.
+
+`test-package.sh` installs the package with what it requires and nothing else. It
+plays a track on a private sound server, listens to the output, opens the window,
+and removes the package again:
+
+```sh
+podman run --rm --security-opt label=disable -v "$PWD:/w:ro" debian:13 sh /w/scripts/test-package.sh \
+  /w/target/package/rellura_0.1.0_amd64.deb
+```
+
 ## Check
 
 ```sh

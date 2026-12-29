@@ -39,6 +39,7 @@ jobs:
         run: |
           shellcheck scripts/*.sh
           sh scripts/test-check-signoff.sh
+          sh scripts/test-package-version.sh
       - name: Format, lints, tests, licenses
         run: CARGO_HOME="$PWD/target/cargo-home" sh scripts/check.sh
 
