@@ -477,3 +477,60 @@ fn a_chosen_output_that_comes_back_later_takes_the_music_again() {
     assert_eq!(speakers.loud(), 0, "still on the speakers");
     assert_eq!(player.snapshot().state, PlaybackState::Playing);
 }
+
+/// Bluetooth headphones that are switched off can stay listed after the server took
+/// the music away. Pressing play must not go back to them.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn playing_on_does_not_go_back_to_a_device_that_is_still_listed() {
+    only_on_a_private_server();
+    let song = Song::new("listed");
+    let (player, events) = player_on_usb();
+    player.play(song.media("a"), None).unwrap();
+    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    wait_until(&player, "plays on USB", |s| {
+        s.output.as_deref() == Some("USB") && s.position.get() > 300_000_000
+    });
+    if chosen() {
+        shell("pactl move-sink-input $(pactl list short sink-inputs | head -1 | cut -f1) speakers");
+    } else {
+        shell("pactl set-default-sink speakers");
+    }
+    assert!(matches!(next_event(&events), EventKind::OutputLost { .. }));
+    std::thread::sleep(Duration::from_millis(500));
+    let held = player.snapshot().position;
+    player.resume().unwrap();
+    wait_until(&player, "plays on speakers", |s| {
+        s.output.as_deref() == Some("Speakers") && s.position.get() > held.get() + 300_000_000
+    });
+    // Only now the device goes for good, which is no second loss.
+    std::thread::sleep(Duration::from_millis(2500));
+    unplug();
+    std::thread::sleep(Duration::from_millis(700));
+    assert_eq!(player.snapshot().state, PlaybackState::Playing);
+    assert_eq!(player.snapshot().output.as_deref(), Some("Speakers"));
+}
+
+/// The second time the sources of devices can be outdated.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn playing_on_works_again_after_the_device_was_back() {
+    only_on_a_private_server();
+    let song = Song::new("again");
+    let (player, events) = player_on_usb();
+    for round in 0..3 {
+        println!("round {round}");
+        wait_on_speakers(&player, &events, &song);
+        let held = player.snapshot().position;
+        player.resume().unwrap();
+        wait_until(&player, "plays on speakers", |s| {
+            s.output.as_deref() == Some("Speakers") && s.position.get() > held.get() + 300_000_000
+        });
+        plug_in();
+        if !chosen() {
+            shell("pactl set-default-sink usb");
+        }
+        wait_for_name(&events, Some("USB"));
+        std::thread::sleep(Duration::from_millis(1500));
+    }
+}

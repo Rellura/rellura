@@ -81,6 +81,11 @@ there, `Chosen` in `outputs.rs` presents it to `OutputWatch` as the default. Whi
 is gone, the default of the system counts, and the music moves back when the device
 comes. Changing the output opens the track again at its place, with a short gap.
 
+Headphones that are switched off can stay listed after the server took the music
+away. So a loss ends the presence of a chosen output at once, until a source lists it
+anew or the user chooses it again. Pressing play then opens the track again on the
+default, and does not wait for the server to move the stream.
+
 `pulsesink` (seen in 1.28.10) overwrites its `device` property when the server moves
 the stream. So the property is set again before every start.
 
