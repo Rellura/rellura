@@ -520,3 +520,36 @@ fn a_folder_inside_another_one_leaves_its_tracks_there() {
     assert_eq!(library.remove_folder(Path::new("/gone")).unwrap(), 0);
     assert_eq!(library.len().unwrap(), 1);
 }
+
+#[test]
+fn every_ending_is_found_and_formats_without_readable_tags_are_no_problem() {
+    let dir = Dir::new("endings");
+    let endings = [
+        "flac", "mp3", "mp2", "ogg", "oga", "opus", "spx", "wav", "wave", "aiff", "aif", "aifc",
+        "aac", "m4a", "m4b", "wma", "mka", "ape", "wv", "tta", "mpc", "dsf",
+    ];
+    // WMA, Matroska, and True Audio play, but nothing here can read their tags.
+    for ending in ["wma", "mka", "tta"] {
+        fs::write(dir.path(&format!("quiet/{ending} song.{ending}")), b"x").unwrap();
+    }
+    for ending in endings {
+        fs::write(dir.path(&format!("all/{ending}.{ending}")), b"x").unwrap();
+    }
+    fs::write(dir.path("all/cover.jpg"), b"x").unwrap();
+    let mut library = Library::in_memory().unwrap();
+    assert_eq!(scan(&mut library, &dir.0.join("all")).found, endings.len());
+
+    let report = scan(&mut library, &dir.0.join("quiet"));
+    assert_eq!((report.read, report.problem_count), (3, 0));
+    assert!(titles(&library).contains(&"wma song".to_owned()));
+}
+
+#[test]
+fn an_unusual_ending_does_not_cost_the_tags() {
+    let dir = Dir::new("unusual");
+    // What counts is that `lofty` does not know this ending.
+    write_song(&dir.path("song.oga"), "One", "Ada", "X", 1);
+    let mut library = Library::in_memory().unwrap();
+    assert_eq!(scan(&mut library, &dir.0).problem_count, 0);
+    assert_eq!(library.all_tracks().unwrap()[0].artist, "Ada");
+}
