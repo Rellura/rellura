@@ -8,7 +8,9 @@
 use std::path::Path;
 
 use player_core::{Nanoseconds, PlaybackState, TrackId};
-use player_engine_gst::{Event, EventKind, Media, Player, PlayerError, PlayerSnapshot, Problem};
+use player_engine_gst::{
+    AudioOutput, Event, EventKind, Media, Player, PlayerError, PlayerSnapshot, Problem,
+};
 use player_playlist::Queue;
 
 use crate::catalog::ListedTrack;
@@ -29,6 +31,8 @@ pub trait Deck {
     fn snapshot(&self) -> PlayerSnapshot;
     /// Whether playback goes on by itself when a lost output is back.
     fn notices_returns(&self) -> bool;
+    fn outputs(&self) -> Vec<AudioOutput>;
+    fn choose_output(&self, key: Option<String>) -> Result<(), PlayerError>;
 }
 
 fn media(track: &ListedTrack) -> Result<Media, PlayerError> {
@@ -71,6 +75,14 @@ impl Deck for Player {
 
     fn notices_returns(&self) -> bool {
         Player::notices_returns(self)
+    }
+
+    fn outputs(&self) -> Vec<AudioOutput> {
+        Player::outputs(self)
+    }
+
+    fn choose_output(&self, key: Option<String>) -> Result<(), PlayerError> {
+        Player::choose_output(self, key)
     }
 }
 
@@ -188,6 +200,16 @@ impl<D: Deck> Controller<D> {
 
     pub fn set_volume(&mut self, volume: f64) {
         self.note(self.deck.set_volume(volume));
+    }
+
+    /// The outputs to choose from.
+    pub fn outputs(&self) -> Vec<AudioOutput> {
+        self.deck.outputs()
+    }
+
+    /// `None` follows the system.
+    pub fn choose_output(&mut self, key: Option<String>) {
+        self.note(self.deck.choose_output(key));
     }
 
     /// Returns false once the queue has played to its end.
@@ -354,6 +376,12 @@ mod tests {
         }
         fn notices_returns(&self) -> bool {
             !self.plugin_missing.get()
+        }
+        fn outputs(&self) -> Vec<AudioOutput> {
+            Vec::new()
+        }
+        fn choose_output(&self, _: Option<String>) -> Result<(), PlayerError> {
+            Ok(())
         }
     }
 

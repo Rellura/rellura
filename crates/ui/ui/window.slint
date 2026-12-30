@@ -5,6 +5,7 @@ import { Cover, CoverArt } from "cover.slint";
 import { EmptyList, Track, TrackRow } from "track_list.slint";
 import { MenuAction, MenuEntry, TrackMenu } from "menu.slint";
 import { PlayerBar } from "player_bar.slint";
+import { OutputList } from "outputs.slint";
 import { FolderList, RemoveQuestion } from "folders.slint";
 import { Details, DetailsPanel } from "details.slint";
 
@@ -68,6 +69,8 @@ export component MainWindow inherits Window {
     callback seek-to(float);
     callback seek-by(int);
     callback volume-changed(float);
+    // A row of `outputs`.
+    callback choose-output(int);
     callback playback-event();
     callback media-command();
     callback rescan();
@@ -98,6 +101,10 @@ export component MainWindow inherits Window {
     // Copies are told apart by their place.
     property <bool> paths-visible: root.show-paths || root.duplicates-only;
     in-out property <bool> details-open;
+    in-out property <bool> outputs-open;
+    in-out property <[string]> outputs;
+    in-out property <int> chosen-output;
+    property <int> output-row;
     in-out property <Details> details;
     in-out property <[string]> folders;
     // Where the keyboard is in the settings: two switches, then the folders.
@@ -155,6 +162,17 @@ export component MainWindow inherits Window {
         if (remove) {
             root.remove-folder(folder);
         }
+    }
+
+    function open-outputs() {
+        root.output-row = root.chosen-output;
+        root.outputs-open = true;
+        list-keys.focus();
+    }
+
+    function pick-output(row: int) {
+        root.outputs-open = false;
+        root.choose-output(row);
     }
 
     function open-settings() {
@@ -370,6 +388,18 @@ export component MainWindow inherits Window {
                 } else if (root.help-open) {
                     // Any key closes the help, and does nothing else.
                     root.help-open = false;
+                } else if (root.outputs-open) {
+                    if (event.text == Key.Escape || event.text == "a") {
+                        root.outputs-open = false;
+                    } else if (event.text == Key.UpArrow) {
+                        root.output-row = Math.max(root.output-row - 1, 0);
+                    } else if (event.text == Key.DownArrow) {
+                        root.output-row = Math.min(root.output-row + 1, root.outputs.length - 1);
+                    } else if (event.text == Key.Return || event.text == " ") {
+                        root.pick-output(root.output-row);
+                    } else {
+                        return reject;
+                    }
                 } else if (root.details-open) {
                     if (event.text == Key.Escape || event.text == Key.Return || event.text == "i") {
                         root.details-open = false;
@@ -410,6 +440,8 @@ export component MainWindow inherits Window {
                     root.choose-row(root.cursor, false, false);
                 } else if (event.text == "d" || (event.text == Key.Escape && root.duplicates-only)) {
                     root.duplicates-toggled();
+                } else if (event.text == "a") {
+                    root.open-outputs();
                 } else if (event.text == "i") {
                     root.show-details(root.cursor);
                 } else if (event.text == Key.UpArrow) {
@@ -647,6 +679,9 @@ export component MainWindow inherits Window {
         volume-changed(value) => {
             root.volume-changed(value);
         }
+        choose-output => {
+            root.open-outputs();
+        }
     }
 
     if root.menu-open: Rectangle {
@@ -679,7 +714,7 @@ export component MainWindow inherits Window {
         Rectangle {
             width: 380px;
             // Closer rows, so all of them fit into the smallest window.
-            height: root.height < 500px ? 406px : 472px;
+            height: root.height < 540px ? 408px : 508px;
             drop-shadow-blur: 48px;
             drop-shadow-color: #000000c0;
             background: Theme.raised;
@@ -688,7 +723,7 @@ export component MainWindow inherits Window {
             border-color: Theme.line;
             VerticalLayout {
                 padding: 24px;
-                spacing: root.height < 500px ? 6px : 12px;
+                spacing: root.height < 540px ? 4px : 12px;
                 Text {
                     text: @tr("Keyboard shortcuts");
                     color: Theme.ink;
@@ -706,6 +741,7 @@ export component MainWindow inherits Window {
                     { key: "←  →", text: @tr("Jump 10 seconds") },
                     { key: "i", text: @tr("Details of the file") },
                     { key: "d", text: @tr("Likely duplicates") },
+                    { key: "a", text: @tr("Choose the output") },
                     { key: "o", text: @tr("Add a folder") },
                     { key: ",", text: @tr("Settings") },
                     { key: "Esc", text: @tr("Back to the list") },
@@ -723,6 +759,25 @@ export component MainWindow inherits Window {
                         font-weight: 500;
                     }
                 }
+            }
+        }
+    }
+
+    if root.outputs-open: Rectangle {
+        TouchArea {
+            clicked => {
+                root.outputs-open = false;
+            }
+        }
+        OutputList {
+            x: root.width - self.width - 20px;
+            y: root.body-height - self.height - 12px;
+            width: Math.min(340px, root.width - 40px);
+            outputs: root.outputs;
+            chosen: root.chosen-output;
+            current <=> root.output-row;
+            picked(row) => {
+                root.pick-output(row);
             }
         }
     }

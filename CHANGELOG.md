@@ -24,6 +24,8 @@ Follows [Keep a Changelog](https://keepachangelog.com).
   the file, because their tags cannot be read yet.
 - MIDI files play with the FluidSynth plugin of GStreamer and a sound font. Without
   them the player says what is missing. The same goes for other missing plugins.
+- A click on the name of the output, or the key `a`, opens a list to choose another
+  one for Rellura only. The rest of the system keeps its output.
 
 ### Changed
 

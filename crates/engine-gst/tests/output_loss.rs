@@ -31,6 +31,34 @@ fn plug_in() {
     shell("pactl load-module module-null-sink sink_name=usb \"sink_properties=device.description=USB device.bus=usb\" >/dev/null");
 }
 
+/// Whether USB is chosen in the player while the speakers are the default of the
+/// system. Every test runs once with this and once without.
+fn chosen() -> bool {
+    std::env::var_os("CHOSEN_OUTPUT").is_some()
+}
+
+/// A player that plays on USB.
+fn player_on_usb() -> (Player, Receiver<Event>) {
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    if chosen() {
+        shell("pactl set-default-sink speakers");
+        choose(&player, "usb");
+        wait_for_name(&events, Some("USB"));
+    }
+    (player, events)
+}
+
+#[track_caller]
+fn choose(player: &Player, key: &str) {
+    let begin = Instant::now();
+    while !player.outputs().iter().any(|output| output.key == key) {
+        assert!(begin.elapsed() < WAIT, "{key}: {:?}", player.outputs());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    player.choose_output(Some(key.to_owned())).unwrap();
+}
+
 struct Song(PathBuf);
 
 impl Song {
@@ -151,8 +179,7 @@ fn only_on_a_private_server() {
 fn lost_outputs_pause_and_never_skip_a_track() {
     only_on_a_private_server();
     let song = Song::new("loss");
-    let (sender, events) = channel();
-    let player = Player::new(Output::System, sender).unwrap();
+    let (player, events) = player_on_usb();
     player.play(song.media("a"), Some(song.media("b"))).unwrap();
     assert!(matches!(next_event(&events), EventKind::Started { .. }));
     wait_until(&player, "plays on USB", |s| {
@@ -233,8 +260,7 @@ fn pin_to_speakers() {
 fn returning_headphones_are_never_heard_on_the_speakers() {
     only_on_a_private_server();
     let song = Song::new("return");
-    let (sender, events) = channel();
-    let player = Player::new(Output::System, sender).unwrap();
+    let (player, events) = player_on_usb();
     let speakers = Listener::on("speakers");
     for round in 1..=3 {
         wait_on_speakers(&player, &events, &song);
@@ -254,8 +280,7 @@ fn returning_headphones_are_never_heard_on_the_speakers() {
 fn a_stream_that_is_kept_on_the_speakers_stays_silent() {
     only_on_a_private_server();
     let song = Song::new("pinned");
-    let (sender, events) = channel();
-    let player = Player::new(Output::System, sender).unwrap();
+    let (player, events) = player_on_usb();
     let speakers = Listener::on("speakers");
     wait_on_speakers(&player, &events, &song);
     pin_to_speakers();
@@ -285,8 +310,7 @@ fn a_stream_that_is_kept_on_the_speakers_stays_silent() {
 fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
     only_on_a_private_server();
     let song = Song::new("left");
-    let (sender, events) = channel();
-    let player = Player::new(Output::System, sender).unwrap();
+    let (player, events) = player_on_usb();
     player.play(song.media("a"), None).unwrap();
     assert!(matches!(next_event(&events), EventKind::Started { .. }));
     wait_until(&player, "plays on USB", |s| {
@@ -294,7 +318,12 @@ fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
     });
     let speakers = Listener::on("speakers");
     std::thread::sleep(Duration::from_millis(300));
-    shell("pactl set-default-sink speakers");
+    if chosen() {
+        // The default does not matter, but the server can still move the stream.
+        shell("pactl move-sink-input $(pactl list short sink-inputs | head -1 | cut -f1) speakers");
+    } else {
+        shell("pactl set-default-sink speakers");
+    }
     assert!(matches!(next_event(&events), EventKind::OutputLost { .. }));
     std::thread::sleep(Duration::from_millis(300));
     let leaked = speakers.loud();
@@ -305,7 +334,9 @@ fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
     assert_eq!(speakers.loud(), leaked, "played on after the loss");
     assert_eq!(player.snapshot().state, PlaybackState::Paused);
     plug_in();
-    shell("pactl set-default-sink usb");
+    if !chosen() {
+        shell("pactl set-default-sink usb");
+    }
     assert_eq!(next_event(&events), EventKind::OutputReturned);
 }
 
@@ -315,10 +346,11 @@ fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
 fn the_name_of_the_output_is_announced_while_paused() {
     only_on_a_private_server();
     let song = Song::new("name");
-    let (sender, events) = channel();
-    let player = Player::new(Output::System, sender).unwrap();
     // Before anything was played.
-    wait_for_name(&events, Some("USB"));
+    let (player, events) = player_on_usb();
+    if !chosen() {
+        wait_for_name(&events, Some("USB"));
+    }
     player.play(song.media("a"), None).unwrap();
     wait_until(&player, "plays on USB", |s| s.position.get() > 300_000_000);
     player.pause().unwrap();
@@ -345,19 +377,16 @@ fn the_name_of_the_output_is_announced_while_paused() {
 fn without_the_pipewire_plugin_it_pauses_and_knows_that_it_cannot_resume() {
     only_on_a_private_server();
     let song = Song::new("plugin");
-    let start = || {
-        let (sender, events) = channel();
-        (Player::new(Output::System, sender).unwrap(), events)
-    };
     assert!(
-        start().0.notices_returns(),
+        player_on_usb().0.notices_returns(),
         "the plugin has to be installed"
     );
     let registry = gst::Registry::get();
     registry.remove_plugin(&registry.find_plugin("pipewire").unwrap());
 
-    let (player, events) = start();
-    assert!(!player.notices_returns());
+    let (player, events) = player_on_usb();
+    // A chosen device only has to be there, so the outdated default does no harm.
+    assert_eq!(player.notices_returns(), chosen());
     player.play(song.media("a"), None).unwrap();
     assert!(matches!(next_event(&events), EventKind::Started { .. }));
     wait_until(&player, "plays", |s| s.position.get() > 300_000_000);
@@ -367,4 +396,84 @@ fn without_the_pipewire_plugin_it_pauses_and_knows_that_it_cannot_resume() {
     assert_eq!(held.state, PlaybackState::Paused);
     player.resume().unwrap();
     wait_until(&player, "plays on request", |s| s.position > held.position);
+}
+
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn a_chosen_output_is_used_at_once_and_the_system_keeps_its_own() {
+    only_on_a_private_server();
+    let song = Song::new("choose");
+    let (sender, events) = channel();
+    let player = Player::new(Output::System, sender).unwrap();
+    player.play(song.media("a"), None).unwrap();
+    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    let plays_on = |name: &str, from| {
+        wait_until(&player, name, |s| {
+            s.output.as_deref() == Some(name) && s.position.get() > from + 300_000_000
+        });
+    };
+    plays_on("USB", 0);
+
+    let before = player.snapshot().position;
+    choose(&player, "speakers");
+    plays_on("Speakers", before.get());
+    let (usb, speakers) = (Listener::on("usb"), Listener::on("speakers"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(usb.loud(), 0, "still on USB");
+    assert!(speakers.loud() > 0, "not on the speakers");
+    shell("test \"$(pactl get-default-sink)\" = usb");
+
+    // Taking the default away does not concern the chosen output.
+    unplug();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(player.snapshot().state, PlaybackState::Playing);
+    plug_in();
+    std::thread::sleep(Duration::from_millis(500));
+
+    // While paused, the change makes no sound.
+    player.pause().unwrap();
+    wait_until(&player, "pauses", |s| s.state == PlaybackState::Paused);
+    let held = player.snapshot().position;
+    player.choose_output(None).unwrap();
+    wait_until(&player, "follows the system", |s| {
+        s.output.as_deref() == Some("USB")
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(player.snapshot().state, PlaybackState::Paused);
+    assert_eq!(player.snapshot().position, held);
+    let usb = Listener::on("usb");
+    player.resume().unwrap();
+    plays_on("USB", held.get());
+    assert!(usb.loud() > 0, "not on USB");
+    assert!(
+        events
+            .try_iter()
+            .all(|event| matches!(event.kind, EventKind::OutputChanged { .. })),
+        "the same track was announced twice"
+    );
+}
+
+/// After playing on elsewhere, the chosen device takes the music back, as the
+/// default of the system does.
+#[test]
+#[ignore = "needs scripts/test-output-loss.sh"]
+fn a_chosen_output_that_comes_back_later_takes_the_music_again() {
+    only_on_a_private_server();
+    let song = Song::new("later");
+    let (player, events) = player_on_usb();
+    wait_on_speakers(&player, &events, &song);
+    // A new track is a new stream, opened while the device is gone.
+    player.play(song.media("b"), None).unwrap();
+    assert!(matches!(next_event(&events), EventKind::Started { .. }));
+    wait_until(&player, "plays on speakers", |s| {
+        s.output.as_deref() == Some("Speakers") && s.position.get() > 300_000_000
+    });
+    plug_in();
+    wait_for_name(&events, Some("USB"));
+    std::thread::sleep(Duration::from_millis(1500));
+    let (usb, speakers) = (Listener::on("usb"), Listener::on("speakers"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(usb.loud() > 0, "not on USB");
+    assert_eq!(speakers.loud(), 0, "still on the speakers");
+    assert_eq!(player.snapshot().state, PlaybackState::Playing);
 }

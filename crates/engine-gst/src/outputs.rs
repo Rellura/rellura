@@ -4,6 +4,7 @@
 //! When a device disappears, the sound server moves the stream to the next one.
 //! Pulled headphones would continue on the speakers, so the player has to notice.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -211,6 +212,15 @@ impl OutputWatch {
             .is_some_and(|since| now.duration_since(since) < ARRIVING)
     }
 
+    /// The user moves the music. What was heard where before says nothing any more,
+    /// and leaving the old device is no loss.
+    pub fn start_over(&mut self) {
+        *self = Self {
+            seen: std::mem::take(&mut self.seen),
+            ..Self::default()
+        };
+    }
+
     /// The user plays on whatever is the default now.
     pub fn accept(&mut self, now: Instant) {
         self.abandoned = self.lost.take().map(|lost| (lost.device.key, now));
@@ -285,6 +295,58 @@ pub(crate) fn read_devices(monitor: &gst::DeviceMonitor) -> Vec<OutputDevice> {
         }
     }
     found
+}
+
+/// The output chosen in the player, and whether it is there.
+#[derive(Debug, Default)]
+pub(crate) struct Chosen {
+    key: Option<String>,
+    there: bool,
+    /// How many sources list it. One that keeps a dead device would hide that it is
+    /// gone, so a change counts, as in [`OutputWatch`].
+    listed_by: usize,
+}
+
+impl Chosen {
+    /// `None` follows the system. Returns false when nothing changes.
+    pub fn choose(&mut self, key: Option<String>) -> bool {
+        if self.key == key {
+            return false;
+        }
+        *self = Self {
+            key,
+            ..Self::default()
+        };
+        true
+    }
+
+    /// Makes the chosen output the default for [`OutputWatch`] while it is there. So
+    /// it is lost and comes back by the same rules. While it is gone, the default of
+    /// the system counts. Returns whether it has just come.
+    pub fn apply(&mut self, devices: &mut [OutputDevice]) -> bool {
+        let Some(key) = self.key.as_deref() else {
+            return false;
+        };
+        let listed_by = listed_by(key, devices);
+        let was_there = self.there;
+        self.there = match listed_by.cmp(&self.listed_by) {
+            Ordering::Less => false,
+            Ordering::Equal => was_there,
+            Ordering::Greater => true,
+        };
+        self.listed_by = listed_by;
+        if self.there {
+            for device in devices {
+                device.is_default = device.key == key;
+            }
+        }
+        self.there && !was_there
+    }
+
+    /// Its key, while it is there.
+    pub fn present(&self) -> Option<&str> {
+        self.key.as_deref().filter(|_| self.there)
+    }
 }
 
 fn is_removable(properties: &gst::StructureRef) -> bool {
@@ -484,6 +546,50 @@ mod tests {
             watch.observe(&devices(&[("hdmi", 2)], "hdmi"), now),
             Some(OutputChange::Lost("PC".into()))
         );
+    }
+
+    #[test]
+    fn a_chosen_device_counts_as_the_default_while_it_is_there() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        let mut chosen = Chosen::default();
+        assert!(chosen.choose(Some("usb".into())));
+        let mut look = |keys: &[(&str, usize)], default: &str| {
+            let mut list = devices(keys, default);
+            chosen.apply(&mut list);
+            watch.observe(&list, now)
+        };
+        assert_eq!(look(&[("usb", 2), ("pc", 2), ("tv", 2)], "pc"), None);
+        assert_eq!(look(&[("usb", 2), ("pc", 2), ("tv", 2)], "tv"), None);
+        assert_eq!(look(&[("pc", 2), ("tv", 2)], "tv"), lost_usb());
+        assert_eq!(
+            look(&[("usb", 1), ("pc", 2), ("tv", 2)], "tv"),
+            Some(OutputChange::Returned),
+            "without being the default of the system"
+        );
+        assert_eq!(look(&[("usb", 2), ("pc", 2)], "pc"), None);
+        // One source keeps it although it is gone.
+        assert_eq!(look(&[("usb", 1), ("pc", 2)], "pc"), lost_usb());
+        assert_eq!(look(&[("usb", 1), ("pc", 2)], "pc"), None);
+        assert_eq!(
+            look(&[("usb", 2), ("pc", 2)], "pc"),
+            Some(OutputChange::Returned)
+        );
+    }
+
+    #[test]
+    fn moving_the_music_away_from_headphones_is_no_loss() {
+        let now = Instant::now();
+        let mut watch = OutputWatch::default();
+        let mut list = devices(&[("bt", 2), ("pc", 2)], "bt");
+        watch.observe(&list, now);
+        watch.observe_stream("bt", &list, now);
+        watch.start_over();
+        let mut chosen = Chosen::default();
+        chosen.choose(Some("pc".into()));
+        chosen.apply(&mut list);
+        assert_eq!(watch.observe(&list, now), None);
+        assert_eq!(watch.observe_stream("pc", &list, now), None);
     }
 
     #[test]

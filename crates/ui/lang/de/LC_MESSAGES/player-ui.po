@@ -24,6 +24,9 @@ msgstr "Abbrechen"
 msgid "Choose a folder, and its music appears here."
 msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
 
+msgid "Choose the output"
+msgstr "Ausgabe wählen"
+
 msgid "Ctrl"
 msgstr "Strg"
 
@@ -77,6 +80,9 @@ msgstr "Nichts gefunden"
 
 msgid "Nothing is playing"
 msgstr "Nichts spielt"
+
+msgid "Output"
+msgstr "Ausgabe"
 
 msgid "Output: {}"
 msgstr "Ausgabe: {}"

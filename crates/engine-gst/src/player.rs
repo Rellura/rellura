@@ -20,7 +20,10 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use player_core::{Nanoseconds, PlaybackState, TrackId, Transport};
 
-use crate::outputs::{default_is_current, read_devices, stream_device, OutputChange, OutputWatch};
+use crate::outputs::{
+    default_is_current, read_devices, stream_device, Chosen, OutputChange, OutputDevice,
+    OutputWatch,
+};
 
 const REQUEST_LIMIT: usize = 64;
 /// Position is read at most thirty times a second, and only while playing.
@@ -103,8 +106,9 @@ pub enum EventKind {
     /// The device is back, but the system plays this stream on `output`.
     /// Playback stays paused until the user wants it there.
     OutputElsewhere { output: String },
-    /// Another output is the default now, or none is left. Also sent while nothing
-    /// plays, so the name on screen stays right.
+    /// The music goes to another output now, or none is left, or the list in
+    /// [`Player::outputs`] changed. Also sent while nothing plays, so the names on
+    /// screen stay right.
     OutputChanged { output: Option<String> },
 }
 
@@ -173,7 +177,17 @@ enum Request {
     Stop,
     Seek(Nanoseconds),
     Volume(f64),
+    ChooseOutput(Option<String>),
     Quit,
+}
+
+/// An output to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioOutput {
+    /// Stable while the device exists, and what [`Player::choose_output`] takes.
+    pub key: String,
+    /// As the system shows it. Two devices can have the same.
+    pub name: String,
 }
 
 /// Where the samples go.
@@ -190,6 +204,8 @@ pub struct Player {
     bus: gst::Bus,
     generation: AtomicU64,
     snapshot: Arc<Mutex<PlayerSnapshot>>,
+    outputs: Arc<Mutex<Vec<AudioOutput>>>,
+    output_chosen: AtomicBool,
     notices_returns: bool,
     thread: Option<JoinHandle<()>>,
 }
@@ -232,6 +248,7 @@ impl Player {
 
         let (requests, inbox) = sync_channel(REQUEST_LIMIT);
         let snapshot = Arc::new(Mutex::new(PlayerSnapshot::default()));
+        let present = Arc::new(Mutex::new(Vec::new()));
         let worker = Worker {
             pipeline,
             bus: bus.clone(),
@@ -257,6 +274,9 @@ impl Player {
             outputs_changed,
             outputs_settle_at: None,
             outputs: OutputWatch::default(),
+            present: present.clone(),
+            chosen: Chosen::default(),
+            sink: None,
         };
         let thread = std::thread::Builder::new()
             .name("playback".to_owned())
@@ -267,6 +287,8 @@ impl Player {
             bus,
             generation: AtomicU64::new(0),
             snapshot,
+            outputs: present,
+            output_chosen: AtomicBool::new(false),
             notices_returns: default_is_current(),
             thread: Some(thread),
         })
@@ -313,9 +335,26 @@ impl Player {
         lock(&self.snapshot).clone()
     }
 
-    /// Whether playback goes on by itself when a lost output is back.
+    /// The outputs that are there now, by name. Empty until the first look, and
+    /// without a sound server. A change is announced as [`EventKind::OutputChanged`].
+    pub fn outputs(&self) -> Vec<AudioOutput> {
+        lock(&self.outputs).clone()
+    }
+
+    /// Plays on this output from now on, or on the default of the system again.
+    /// Other programs stay where they are. Music that plays goes on from its place
+    /// after a short gap. While the output is gone, the system's default counts.
+    pub fn choose_output(&self, key: Option<String>) -> Result<(), PlayerError> {
+        let chosen = key.is_some();
+        self.send(Request::ChooseOutput(key))?;
+        self.output_chosen.store(chosen, Ordering::Relaxed);
+        Ok(())
+    }
+
+    /// Whether playback goes on by itself when a lost output is back. A chosen one
+    /// only has to be there again, which every source of devices tells.
     pub fn notices_returns(&self) -> bool {
-        self.notices_returns
+        self.notices_returns || self.output_chosen.load(Ordering::Relaxed)
     }
 
     fn send(&self, request: Request) -> Result<(), PlayerError> {
@@ -470,6 +509,11 @@ struct Worker {
     outputs_changed: Arc<AtomicBool>,
     outputs_settle_at: Option<Instant>,
     outputs: OutputWatch,
+    /// What [`Player::outputs`] returns.
+    present: Arc<Mutex<Vec<AudioOutput>>>,
+    chosen: Chosen,
+    /// Leads to the chosen output. `None` lets GStreamer find the default.
+    sink: Option<gst::Element>,
 }
 
 impl Worker {
@@ -486,14 +530,14 @@ impl Worker {
                 self.handle_request(request);
             }
             if self.outputs_changed.swap(false, Ordering::Acquire) {
-                self.check_outputs();
+                self.follow_outputs();
                 self.outputs_settle_at = Some(Instant::now() + OUTPUTS_SETTLE);
             } else if self
                 .outputs_settle_at
                 .is_some_and(|at| Instant::now() >= at)
             {
                 self.outputs_settle_at = None;
-                self.check_outputs();
+                self.follow_outputs();
             }
             self.check_returning();
             // Without a reason to look again, sleep until something happens.
@@ -559,6 +603,7 @@ impl Worker {
                 self.volume = volume;
                 self.apply_volume();
             }
+            Request::ChooseOutput(key) => self.choose_output(key),
             Request::Quit => {}
         }
         self.publish_state();
@@ -577,6 +622,7 @@ impl Worker {
     /// is paused there, otherwise it waits to be started.
     fn open(&mut self, media: Media, next: Option<Media>, at: Option<Nanoseconds>) {
         self.halt(gst::State::Ready);
+        self.set_sink();
         self.parked = None;
         self.announce = true;
         lock(&self.slots).expected.push_back(media.clone());
@@ -623,6 +669,58 @@ impl Worker {
         }
     }
 
+    fn choose_output(&mut self, key: Option<String>) {
+        if self.monitor.is_none() || !self.chosen.choose(key) {
+            return;
+        }
+        self.returning = None;
+        self.move_stream();
+    }
+
+    /// Opens the current track again at its place, which brings it to the output
+    /// that counts now. A lost output keeps it paused until the user plays on.
+    fn move_stream(&mut self) {
+        let loaded = matches!(
+            self.transport.state(),
+            PlaybackState::Playing | PlaybackState::Paused
+        );
+        // Otherwise the next start opens the pipeline anyway.
+        let parked = (loaded && self.parked.is_none()).then(|| self.park());
+        // Looked at while no stream is open: the old one on its old device would be
+        // noted, and then missed there.
+        self.outputs.start_over();
+        let _ = self.check_outputs();
+        if let Some(parked) = parked {
+            self.reopen(parked.next, parked.position, parked.announced);
+        }
+    }
+
+    /// Points the pipeline to the chosen output, or lets GStreamer find the default.
+    /// Only while nothing plays, because a sink keeps its stream.
+    fn set_sink(&mut self) {
+        // A sink that names a device that is gone would fail.
+        let device = self.chosen.present().map(str::to_owned);
+        if let (Some(sink), Some(device)) = (&self.sink, &device) {
+            // Every time, because `pulsesink` (seen in 1.28.10) takes over the device
+            // the server moved it to, and would open the next stream there.
+            sink.set_property("device", device);
+            return;
+        }
+        if self.sink.is_none() && device.is_none() {
+            return;
+        }
+        // Without the element the default is still better than silence.
+        self.sink = device.and_then(|device| {
+            gst::ElementFactory::make("pulsesink")
+                .property("device", device)
+                .build()
+                .ok()
+        });
+        // The pipeline takes another sink only from here.
+        self.set_state(gst::State::Null);
+        self.pipeline.set_property("audio-sink", &self.sink);
+    }
+
     /// The user wants sound now, on whatever output there is.
     fn accept_output(&mut self) {
         self.returning = None;
@@ -632,11 +730,20 @@ impl Worker {
         }
     }
 
-    fn check_outputs(&mut self) {
+    fn follow_outputs(&mut self) {
+        if self.check_outputs() {
+            self.move_stream();
+        }
+    }
+
+    /// Returns whether the stream has to be moved to the chosen output, because that
+    /// has come back.
+    fn check_outputs(&mut self) -> bool {
         let Some(monitor) = &self.monitor else {
-            return;
+            return false;
         };
-        let (devices, now) = (read_devices(monitor), Instant::now());
+        let (mut devices, now) = (read_devices(monitor), Instant::now());
+        let arrived = self.chosen.apply(&mut devices);
         let was_playing = self.transport.state() == PlaybackState::Playing;
         let stream = was_playing.then(|| stream_device(&self.pipeline)).flatten();
         let change = self.outputs.observe(&devices, now).or_else(|| {
@@ -648,7 +755,7 @@ impl Worker {
             CAT,
             "stream on {stream:?}, change {change:?}, devices {devices:?}"
         );
-        self.publish_output();
+        self.publish_output(&devices);
         match change {
             Some(OutputChange::Lost(output)) => {
                 self.returning = None;
@@ -674,15 +781,28 @@ impl Worker {
                     None => self.transport.sink_returned(),
                 }
             }
-            None => {}
+            // The user played on elsewhere. The server moves only a stream back that
+            // was opened for the device, so this does not wait for it.
+            None => return arrived && self.transport.sink_present(),
         }
+        false
     }
 
-    /// Tells the window when the name changed. It asks for nothing while it rests.
-    fn publish_output(&self) {
+    /// Tells the window when the name or the list changed. It asks for nothing while
+    /// it rests.
+    fn publish_output(&self, devices: &[OutputDevice]) {
         let output = self.outputs.name().map(str::to_owned);
-        let before = std::mem::replace(&mut lock(&self.snapshot).output, output.clone());
-        if before != output {
+        let mut present: Vec<AudioOutput> = devices
+            .iter()
+            .map(|device| AudioOutput {
+                key: device.key.clone(),
+                name: device.name.clone(),
+            })
+            .collect();
+        present.sort_by(|a, b| (&a.name, &a.key).cmp(&(&b.name, &b.key)));
+        let name_before = std::mem::replace(&mut lock(&self.snapshot).output, output.clone());
+        let list_before = std::mem::replace(&mut *lock(&self.present), present.clone());
+        if name_before != output || list_before != present {
             self.emit(EventKind::OutputChanged { output });
         }
     }
