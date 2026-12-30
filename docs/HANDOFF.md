@@ -16,7 +16,7 @@ Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 - more audio formats (#28)
 - MIDI (#29)
 - choosing the output (#30)
-- two pictures in the README (#33); draw them again when the window changes
+- an animated picture in the README (#33); draw it again when the window changes
 
 Play next (#38), the file manager (#37), folders (#26), and playlists (#27) build
 on the selection and can start now.
