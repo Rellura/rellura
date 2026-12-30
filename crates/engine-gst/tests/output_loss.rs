@@ -23,6 +23,21 @@ fn shell(command: &str) {
     assert!(status.success(), "{command}");
 }
 
+/// The server can accept a move and leave the stream where it was, so this looks and
+/// asks again.
+fn move_stream_to_speakers() {
+    shell(
+        "speakers=$(pactl list short sinks | awk '$2 == \"speakers\" { print $1 }')
+         for _ in $(seq 50); do
+           pactl move-sink-input $(pactl list short sink-inputs | head -1 | cut -f1) speakers
+           sleep 0.1
+           [ \"$(pactl list short sink-inputs | head -1 | cut -f2)\" = \"$speakers\" ] && exit 0
+           echo moving again
+         done
+         exit 1",
+    );
+}
+
 fn unplug() {
     shell("pactl unload-module $(pactl list short modules | grep sink_name=usb | cut -f1)");
 }
@@ -320,7 +335,7 @@ fn it_pauses_when_the_server_moves_on_before_the_device_is_gone() {
     std::thread::sleep(Duration::from_millis(300));
     if chosen() {
         // The default does not matter, but the server can still move the stream.
-        shell("pactl move-sink-input $(pactl list short sink-inputs | head -1 | cut -f1) speakers");
+        move_stream_to_speakers();
     } else {
         shell("pactl set-default-sink speakers");
     }
@@ -492,7 +507,7 @@ fn playing_on_does_not_go_back_to_a_device_that_is_still_listed() {
         s.output.as_deref() == Some("USB") && s.position.get() > 300_000_000
     });
     if chosen() {
-        shell("pactl move-sink-input $(pactl list short sink-inputs | head -1 | cut -f1) speakers");
+        move_stream_to_speakers();
     } else {
         shell("pactl set-default-sink speakers");
     }
