@@ -3,7 +3,10 @@
 28 December 2026. Version 0.1.0 is complete in the code: contributions, adding a
 folder (#10), the name of the output (#22), returning headphones (#13), packages,
 and a workflow for the release. The maintainer publishes it, see
-[BUILDING.md](BUILDING.md). Before that, the two-hour run has to pass (#14).
+[BUILDING.md](BUILDING.md). The two-hour run (#14) on `147507c`
+played 240 of 240 tracks without a dropout. It still ended with an error, because
+`soak.rs` took the name of the output for a problem. That is fixed, and was checked
+with runs of one minute.
 
 Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 

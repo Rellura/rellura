@@ -147,6 +147,8 @@ fn run(minutes: u32, seconds: u32) -> Result<bool, Box<dyn std::error::Error>> {
                 }
             }
             EventKind::Finished => break,
+            // The name is announced once the player knows it. Any other is a problem.
+            EventKind::OutputChanged { output } if output.as_deref() == Some("USB") => {}
             other => {
                 println!("{other:?}");
                 problems += 1;
