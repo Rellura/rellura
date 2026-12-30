@@ -22,6 +22,8 @@ Follows [Keep a Changelog](https://keepachangelog.com).
   Speex, MP2, and the endings `oga`, `m4b`, `aifc`, and `wave`. Most need the
   libav plugin of GStreamer. WMA, Matroska audio, and True Audio show the name of
   the file, because their tags cannot be read yet.
+- MIDI files play with the FluidSynth plugin of GStreamer and a sound font. Without
+  them the player says what is missing. The same goes for other missing plugins.
 
 ### Changed
 

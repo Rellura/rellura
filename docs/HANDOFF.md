@@ -14,6 +14,7 @@ Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 - removing a folder (#36)
 - the database in steps (#12)
 - more audio formats (#28)
+- MIDI (#29)
 
 Play next (#38), the file manager (#37), folders (#26), and playlists (#27) build
 on the selection and can start now.
@@ -66,6 +67,11 @@ version is still 1. Playlists (#27) add the next step.
 for. Each was played once from a small file, except Musepack, for which no encoder
 was at hand. CAF is left out, because GStreamer cannot open it. `lofty` cannot read
 the tags of WMA, Matroska, and True Audio, so these show the name of the file.
+
+MIDI also shows the name of the file. It played, sought, and handed over without a
+gap in a Fedora 45 container with FluidSynth and a sound font. `Problem` in
+`player.rs` names the decoder that is missing, and the window turns that into a
+sentence. Without a sound font the message is the same.
 
 ## Packages
 

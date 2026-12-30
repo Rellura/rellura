@@ -9,4 +9,4 @@
 mod outputs;
 mod player;
 
-pub use player::{Event, EventKind, Media, Output, Player, PlayerError, PlayerSnapshot};
+pub use player::{Event, EventKind, Media, Output, Player, PlayerError, PlayerSnapshot, Problem};

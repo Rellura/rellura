@@ -28,6 +28,15 @@ the build and the tests are checked, not yet the sound on real devices.
 Which formats play depends on the GStreamer plugins on your system. A file that
 cannot be played is named and skipped.
 
+MIDI needs the FluidSynth plugin and a sound font. On Fedora these are
+`gstreamer1-plugins-bad-free-fluidsynth` and `fluid-soundfont-gm`. Both are optional.
+Two tests for it are ignored by default, one for a system with them and one without:
+
+```sh
+cargo test -p player-engine-gst --test playback midi_is_heard -- --ignored
+cargo test -p player-engine-gst --test playback midi_without -- --ignored
+```
+
 Without the fontconfig development files, `sh scripts/setup-fontconfig-shim.sh`
 writes a small replacement to `.pkg/`.
 

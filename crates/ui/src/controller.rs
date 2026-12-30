@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use player_core::{Nanoseconds, PlaybackState, TrackId};
-use player_engine_gst::{Event, EventKind, Media, Player, PlayerError, PlayerSnapshot};
+use player_engine_gst::{Event, EventKind, Media, Player, PlayerError, PlayerSnapshot, Problem};
 use player_playlist::Queue;
 
 use crate::catalog::ListedTrack;
@@ -205,16 +205,16 @@ impl<D: Deck> Controller<D> {
                 }
                 true
             }
-            EventKind::NextFailed { message, .. } => {
+            EventKind::NextFailed { problem, .. } => {
                 if let Some(index) = self.follower {
-                    self.note_track(index, &message);
+                    self.note_track(index, &problem);
                     self.follow(index + 1);
                 }
                 true
             }
-            EventKind::Failed { message, .. } => {
+            EventKind::Failed { problem, .. } => {
                 if let Some(index) = self.queue.position() {
-                    self.note_track(index, &message);
+                    self.note_track(index, &problem);
                 }
                 self.play_follower()
             }
@@ -281,7 +281,11 @@ impl<D: Deck> Controller<D> {
         }
     }
 
-    fn note_track(&mut self, index: usize, message: &str) {
+    fn note_track(&mut self, index: usize, problem: &Problem) {
+        let message = match problem {
+            Problem::MissingDecoder(name) => self.lang.missing_decoder(name),
+            Problem::Other(message) => message.clone(),
+        };
         let title = self
             .queue
             .get(index)
@@ -417,7 +421,7 @@ mod tests {
             1,
             EventKind::NextFailed {
                 id: TrackId::new("bad"),
-                message: "broken".into(),
+                problem: Problem::Other("broken".into()),
             },
         ));
         c.on_event(started(1, "a"));
@@ -436,7 +440,7 @@ mod tests {
                 generation,
                 EventKind::Failed {
                     id: TrackId::new("x"),
-                    message: "broken".into(),
+                    problem: Problem::Other("broken".into()),
                 },
             )
         };
@@ -444,6 +448,22 @@ mod tests {
         assert_eq!(at(&c), "worse");
         assert!(!c.on_event(failed(2)));
         assert_eq!(c.problem(), Some("worse: broken"));
+    }
+
+    #[test]
+    fn a_midi_file_without_the_plugin_names_what_is_missing() {
+        let mut c = playing(&["tune"], 0);
+        c.on_event(event(
+            1,
+            EventKind::Failed {
+                id: TrackId::new("tune"),
+                problem: Problem::MissingDecoder("audio/x-midi-event decoder".into()),
+            },
+        ));
+        let problem = c.problem().unwrap();
+        assert!(problem.starts_with("tune: "), "{problem}");
+        assert!(problem.contains("FluidSynth"), "{problem}");
+        assert!(problem.contains("sound font"), "{problem}");
     }
 
     #[test]
