@@ -116,7 +116,16 @@ cargo run -p player-ui --example look -- target/look en
 ```
 
 draws the window in every state, with invented music. `de` does it in German.
-The picture in the README is `1-cover.png`.
+The picture in the README (`docs/images/window.webp`) crossfades four views with
+real album covers. The covers are not part of this repository. To draw the views,
+put each cover into a folder of its own as `cover.jpg`, list the tracks in
+`tracks.tsv` next to these folders, and pass the folder that holds them:
+
+```sh
+cargo run -p player-ui --example look -- target/look en target/look-music
+```
+
+This writes `shot-1.png` to `shot-4.png`, for the first four tracks of the list.
 
 ## Translations
 

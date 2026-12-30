@@ -21,7 +21,7 @@ Fedora and Debian.
 7. **Choosing the output** in the player (#30, done).
 8. **Covers and metadata** from listed sources, on request (#31). Writing them
    into the files only after asking (#32).
-9. **New pictures** in the README (#33).
+9. **New pictures** in the README (#33, done).
 
 ## After that
 

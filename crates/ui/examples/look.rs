@@ -2,6 +2,11 @@
 //! Draws the new window in several states and saves pictures of it.
 //!
 //! `look <output folder> [en|de]` — music and covers are invented, nothing is played.
+//!
+//! `look <output folder> <en|de> <music folder>` draws only the window as it is,
+//! once for each of the first tracks listed in `<music folder>/tracks.tsv`. A line
+//! is `subfolder, artist, album, title, seconds`, separated by tabs. The cover is
+//! the picture in the subfolder.
 
 use std::path::Path;
 use std::rc::Rc;
@@ -143,13 +148,37 @@ fn library(covers: &Path) -> Vec<ListedTrack> {
     tracks
 }
 
+/// The tracks of `tracks.tsv`. The music files themselves do not have to exist.
+fn listed(folder: &Path) -> Result<Vec<ListedTrack>, Box<dyn std::error::Error>> {
+    let list = std::fs::read_to_string(folder.join("tracks.tsv"))?;
+    list.lines()
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            let [subfolder, artist, album, title, seconds] = fields[..] else {
+                return Err(format!("not five fields: {line}").into());
+            };
+            Ok(ListedTrack {
+                title: title.to_owned(),
+                artist: artist.to_owned(),
+                album: album.to_owned(),
+                path: format!("{}/{subfolder}/track.flac", folder.display()),
+                duration: Some(Duration::from_secs(seconds.parse()?)),
+                ..ListedTrack::default()
+            })
+        })
+        .collect()
+}
+
+/// How many of the listed tracks get a picture of their own.
+const SHOTS: usize = 4;
+
 /// A sun over water, dark or light. The covers are found like real ones, as
 /// `cover.png` next to the music.
 fn paint_covers(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
     const EDGE: u32 = 800;
     let palettes = [
         ([24, 32, 58], [214, 96, 72], [250, 196, 120]),
-        ([226, 222, 208], [150, 186, 190], [240, 130, 90]),
+        ([226, 222, 208], [150, 186, 190], [36, 104, 168]),
     ];
     for (index, (top, bottom, sun)) in palettes.into_iter().enumerate().take(WITHOUT_COVER) {
         let picture = image::RgbImage::from_fn(EDGE, EDGE, |x, y| {
@@ -172,132 +201,154 @@ fn paint_covers(folder: &Path) -> Result<(), Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let Some(folder) = args.next() else {
-        return Err("usage: look <output folder> [en|de]".into());
+        return Err("usage: look <output folder> [en|de] [music folder]".into());
     };
     let lang = match args.next().as_deref() {
         None | Some("en") => Lang::En,
         Some("de") => Lang::De,
         Some(other) => return Err(format!("no language {other}").into()),
     };
+    let music = args.next();
     std::fs::create_dir_all(&folder)?;
     let covers = Path::new(&folder).join("covers");
     paint_covers(&covers)?;
-    let all = Rc::new(library(&covers));
+    let all = Rc::new(match &music {
+        Some(music) => listed(Path::new(music))?,
+        None => library(&covers),
+    });
     let total = all.len();
     let ui = MainWindow::new()?;
     slint::select_bundled_translation(lang.code())?;
 
-    type Scene = (&'static str, f32, f32, Box<dyn Fn(&MainWindow)>);
+    type Scene<Name> = (Name, f32, f32, Box<dyn Fn(&MainWindow)>);
     // Every scene sets all it shows, so the order does not matter.
-    let playing = |album: usize, row: usize| {
+    let playing_row = |current: usize| {
         let all = all.clone();
         move |ui: &MainWindow| {
-            let before: usize = ALBUMS[..album]
-                .iter()
-                .map(|(_, _, titles)| titles.len())
-                .sum();
-            show(ui, &all.iter().collect::<Vec<_>>(), before + row);
+            show(ui, &all.iter().collect::<Vec<_>>(), current);
             ui.set_count_text(lang.count(total, total).into());
             ui.set_query("".into());
             ui.set_collection_empty(false);
             ui.set_help_open(false);
         }
     };
-    let scenes: Vec<Scene> = vec![
-        ("1-cover", 1280.0, 800.0, Box::new(playing(0, 1))),
-        (
-            "2-no-cover",
-            1600.0,
-            960.0,
-            Box::new(playing(WITHOUT_COVER, 1)),
-        ),
-        ("3-light-cover", 1180.0, 760.0, Box::new(playing(1, 2))),
-        ("4-small", 640.0, 620.0, Box::new(playing(0, 2))),
-        (
-            "5-search-empty",
-            1180.0,
-            760.0,
-            Box::new({
-                let scene = playing(2, 1);
-                move |ui| {
-                    scene(ui);
-                    ui.set_playing(false);
+    let playing = |album: usize, row: usize| {
+        let before: usize = ALBUMS[..album]
+            .iter()
+            .map(|(_, _, titles)| titles.len())
+            .sum();
+        playing_row(before + row)
+    };
+    let invented = || -> Vec<Scene<&str>> {
+        vec![
+            ("1-cover", 1280.0, 800.0, Box::new(playing(0, 1))),
+            (
+                "2-no-cover",
+                1600.0,
+                960.0,
+                Box::new(playing(WITHOUT_COVER, 1)),
+            ),
+            ("3-light-cover", 1280.0, 800.0, Box::new(playing(1, 2))),
+            ("4-small", 640.0, 620.0, Box::new(playing(0, 2))),
+            (
+                "5-search-empty",
+                1180.0,
+                760.0,
+                Box::new({
+                    let scene = playing(2, 1);
+                    move |ui| {
+                        scene(ui);
+                        ui.set_playing(false);
+                        ui.set_tracks(ModelRc::default());
+                        ui.set_query("qwertz".into());
+                        ui.set_count_text(lang.count(0, total).into());
+                    }
+                }),
+            ),
+            (
+                "6-error",
+                1180.0,
+                760.0,
+                Box::new({
+                    let scene = playing(3, 1);
+                    move |ui| {
+                        scene(ui);
+                        ui.set_playing(false);
+                        ui.set_status(lang.output_lost("Headphones").into());
+                    }
+                }),
+            ),
+            (
+                "7-first-start",
+                1180.0,
+                760.0,
+                Box::new(|ui| {
                     ui.set_tracks(ModelRc::default());
-                    ui.set_query("qwertz".into());
-                    ui.set_count_text(lang.count(0, total).into());
-                }
-            }),
-        ),
-        (
-            "6-error",
-            1180.0,
-            760.0,
-            Box::new({
-                let scene = playing(3, 1);
-                move |ui| {
-                    scene(ui);
+                    ui.set_status("".into());
+                    ui.set_query("".into());
+                    ui.set_help_open(false);
                     ui.set_playing(false);
-                    ui.set_status(lang.output_lost("Headphones").into());
-                }
-            }),
-        ),
-        (
-            "7-first-start",
-            1180.0,
-            760.0,
-            Box::new(|ui| {
-                ui.set_tracks(ModelRc::default());
-                ui.set_status("".into());
-                ui.set_query("".into());
-                ui.set_help_open(false);
-                ui.set_playing(false);
-                ui.set_collection_empty(true);
-                ui.set_count_text("".into());
-                ui.set_now_title("".into());
-                ui.set_now_artist("".into());
-                ui.set_now_album("".into());
-                ui.set_device("Headphones".into());
-                ui.set_seekable(false);
-                ui.set_progress(0.0);
-                ui.set_position_text("0:00".into());
-                ui.set_length_text("0:00".into());
-                ui.invoke_show_art(
-                    CoverArt {
-                        light: Color::from_rgb_u8(0x2a, 0x2c, 0x31),
-                        dark: Color::from_rgb_u8(0x15, 0x17, 0x1b),
-                        ..Default::default()
-                    },
-                    Color::from_argb_u8(0, 0, 0, 0),
-                );
-            }),
-        ),
-        (
-            "8-help",
-            1180.0,
-            760.0,
-            Box::new({
-                let scene = playing(3, 2);
-                move |ui| {
-                    scene(ui);
-                    ui.set_help_open(true);
-                }
-            }),
-        ),
-        (
-            "9-settings",
-            1180.0,
-            760.0,
-            Box::new({
-                let scene = playing(3, 2);
-                move |ui| {
-                    scene(ui);
-                    ui.set_has_light_sensor(true);
-                    ui.set_follow_room(true);
-                    ui.set_settings_open(true);
-                }
-            }),
-        ),
-    ];
+                    ui.set_collection_empty(true);
+                    ui.set_count_text("".into());
+                    ui.set_now_title("".into());
+                    ui.set_now_artist("".into());
+                    ui.set_now_album("".into());
+                    ui.set_device("Headphones".into());
+                    ui.set_seekable(false);
+                    ui.set_progress(0.0);
+                    ui.set_position_text("0:00".into());
+                    ui.set_length_text("0:00".into());
+                    ui.invoke_show_art(
+                        CoverArt {
+                            light: Color::from_rgb_u8(0x2a, 0x2c, 0x31),
+                            dark: Color::from_rgb_u8(0x15, 0x17, 0x1b),
+                            ..Default::default()
+                        },
+                        Color::from_argb_u8(0, 0, 0, 0),
+                    );
+                }),
+            ),
+            (
+                "8-help",
+                1180.0,
+                760.0,
+                Box::new({
+                    let scene = playing(3, 2);
+                    move |ui| {
+                        scene(ui);
+                        ui.set_help_open(true);
+                    }
+                }),
+            ),
+            (
+                "9-settings",
+                1180.0,
+                760.0,
+                Box::new({
+                    let scene = playing(3, 2);
+                    move |ui| {
+                        scene(ui);
+                        ui.set_has_light_sensor(true);
+                        ui.set_follow_room(true);
+                        ui.set_settings_open(true);
+                    }
+                }),
+            ),
+        ]
+    };
+    // The size the window opens with.
+    let scenes: Vec<Scene<String>> = match music {
+        Some(_) => (0..SHOTS.min(total))
+            .map(|row| {
+                let scene: Box<dyn Fn(&MainWindow)> = Box::new(playing_row(row));
+                (format!("shot-{}", row + 1), 1180.0, 760.0, scene)
+            })
+            .collect(),
+        None => invented()
+            .into_iter()
+            .map(|(name, width, height, set)| (name.to_owned(), width, height, set))
+            .collect(),
+    };
     // Each scene gets time to settle: one tick to change it, the next to save it.
     let weak = ui.as_weak();
     let step = std::cell::Cell::new(0usize);
