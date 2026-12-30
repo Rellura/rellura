@@ -27,7 +27,8 @@ Security problems are reported privately, see [SECURITY.md](SECURITY.md).
    the audio outputs, also run `sh scripts/test-output-loss.sh`.
 4. New text in the window needs English and German. If you do not speak German,
    say so in the pull request.
-5. Add a line to [CHANGELOG.md](CHANGELOG.md) if users will notice the change.
+5. If users will notice the change, add a file to
+   [changelog.d](changelog.d/README.md).
 
 Keep a pull request to one topic. Commit messages look like
 `fix(ui): keep the selection after a search`.
