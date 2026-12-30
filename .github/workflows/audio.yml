@@ -3,10 +3,21 @@
 # the same commit. A red run is a finding, so look for the cause.
 name: Audio
 
+# Only changes that can affect these tests start it. Before it becomes required,
+# the filter has to go: a skipped required check blocks the pull request.
 on:
   pull_request:
+    paths: &paths
+      - .github/workflows/audio.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/core/**
+      - crates/engine-gst/**
+      - scripts/test-output-loss.sh
+      - scripts/with-private-audio.sh
   push:
     branches: [main]
+    paths: *paths
   workflow_dispatch:
 
 permissions:
