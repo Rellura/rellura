@@ -28,6 +28,7 @@ use crate::duplicates;
 use crate::folder_dialog::choose_folder;
 use crate::location::{locate_collection, open_collection};
 use crate::media_controls::{Command, MediaControls, NowPlaying, Playback, Status};
+use crate::output_list::OutputList;
 use crate::room::{Follow, RoomLight, RoomWatch};
 use crate::selection::{Choose, Selection};
 use crate::settings::Settings;
@@ -156,6 +157,7 @@ struct App {
     settings: Settings,
     room: RoomWatch,
     media: MediaControls,
+    outputs: OutputList,
 }
 
 impl App {
@@ -447,6 +449,27 @@ impl App {
         }
     }
 
+    fn show_outputs(&self, ui: &MainWindow) {
+        let names: Vec<SharedString> = self
+            .outputs
+            .names(self.lang)
+            .into_iter()
+            .map(SharedString::from)
+            .collect();
+        ui.set_outputs(ModelRc::new(VecModel::from(names)));
+        ui.set_chosen_output(i32::try_from(self.outputs.row()).unwrap_or(0));
+    }
+
+    fn choose_output(&mut self, ui: &MainWindow, row: i32) {
+        let key = usize::try_from(row)
+            .ok()
+            .and_then(|row| self.outputs.choose(row));
+        if let Some(key) = key {
+            self.controller.choose_output(key);
+            self.show_outputs(ui);
+        }
+    }
+
     /// Tells the desktop what plays.
     fn tell_desktop(&self, ui: &MainWindow, snapshot: &PlayerSnapshot) {
         let playback = match snapshot.state {
@@ -497,6 +520,9 @@ impl App {
         if !ui.get_seeking() {
             ui.set_position_text(clock(snapshot.position).into());
             ui.set_progress(progress(snapshot.position, snapshot.length));
+        }
+        if self.outputs.update(self.controller.outputs()) {
+            self.show_outputs(ui);
         }
         ui.set_status(self.controller.problem().unwrap_or_default().into());
         self.tell_desktop(ui, &snapshot);
@@ -745,6 +771,7 @@ pub fn run_gui() -> ExitCode {
         settings,
         room,
         media,
+        outputs: OutputList::default(),
     }));
     if let Err(error) = app.borrow_mut().reload(&ui) {
         eprintln!("cannot read the collection: {error}");
@@ -1064,6 +1091,10 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
                     .seek_by(Nanoseconds::from_secs(i64::from(seconds)));
             });
         }
+    });
+    ui.on_choose_output({
+        let act = act.clone();
+        move |row| act(&|app, ui| app.choose_output(ui, row))
     });
     ui.on_volume_changed(move |volume| {
         act(&|app, _| app.controller.set_volume(f64::from(volume)));

@@ -18,6 +18,7 @@ mod folder_dialog;
 mod gui;
 mod location;
 mod media_controls;
+mod output_list;
 pub mod room;
 mod selection;
 mod session;

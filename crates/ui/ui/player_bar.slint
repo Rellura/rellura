@@ -21,6 +21,7 @@ export component PlayerBar {
     callback previous-track();
     callback seek-to(float);
     callback volume-changed(float);
+    callback choose-output();
 
     height: 84px;
 
@@ -137,7 +138,20 @@ export component PlayerBar {
             font-size: 14px;
             vertical-alignment: center;
             overflow: elide;
+            accessible-role: button;
             accessible-label: @tr("Output: {}", root.device);
+            accessible-action-default => {
+                root.choose-output();
+            }
+            TouchArea {
+                // The icon belongs to it.
+                x: -28px;
+                width: parent.width + 28px;
+                mouse-cursor: pointer;
+                clicked => {
+                    root.choose-output();
+                }
+            }
         }
         Rectangle {
             width: root.compact ? 0px : 12px;

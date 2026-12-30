@@ -1,0 +1,95 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Icon } from "controls.slint";
+
+// Where the music can be heard. Opens above the name of the output.
+export component OutputList {
+    in property <[string]> outputs;
+    in property <int> chosen;
+    // The row the keyboard is on.
+    in-out property <int> current;
+    callback picked(int);
+
+    property <length> line-height: 36px;
+
+    height: heading.height + rows.height + 12px;
+    accessible-role: list;
+    accessible-label: @tr("Output");
+
+    changed current => {
+        let y = root.current * root.line-height;
+        if (y < rows.content-y) {
+            rows.content-y = y;
+        } else if (y + root.line-height > rows.content-y + rows.visible-height) {
+            rows.content-y = y + root.line-height - rows.visible-height;
+        }
+    }
+
+    Rectangle {
+        background: Theme.raised;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #000000c0;
+    }
+
+    // Clicks beside the rows do not close the list.
+    TouchArea { }
+
+    heading := Text {
+        x: 18px;
+        y: 0;
+        height: 40px;
+        text: @tr("Output");
+        color: Theme.soft;
+        font-size: 12px;
+        vertical-alignment: center;
+    }
+
+    rows := ListView {
+        x: 6px;
+        y: heading.height;
+        width: parent.width - 12px;
+        height: Math.min(root.outputs.length, 6) * root.line-height;
+        for output[index] in root.outputs: Rectangle {
+            height: root.line-height;
+            border-radius: 8px;
+            background: index == root.current ? Theme.line : transparent;
+            accessible-role: list-item;
+            accessible-label: output;
+            accessible-item-selectable: true;
+            accessible-item-selected: index == root.chosen;
+            accessible-action-default => {
+                root.picked(index);
+            }
+            Text {
+                x: 12px;
+                width: parent.width - 52px;
+                height: 100%;
+                text: output;
+                color: index == root.chosen ? Theme.accent : Theme.ink;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if index == root.chosen: Icon {
+                x: parent.width - self.width - 12px;
+                width: 16px;
+                source: @image-url("icons/check.svg");
+                tint: Theme.accent;
+            }
+            touch := TouchArea {
+                clicked => {
+                    root.picked(index);
+                }
+                changed has-hover => {
+                    if (self.has-hover) {
+                        root.current = index;
+                    }
+                }
+            }
+        }
+    }
+}

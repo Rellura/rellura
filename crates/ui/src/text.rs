@@ -216,6 +216,20 @@ impl Lang {
         }
     }
 
+    pub(crate) fn system_output(self) -> &'static str {
+        match self {
+            Self::De => "Standard des Systems",
+            Self::En => "System default",
+        }
+    }
+
+    pub(crate) fn output_gone(self, output: &str) -> String {
+        match self {
+            Self::De => format!("{output} (nicht verbunden)"),
+            Self::En => format!("{output} (not connected)"),
+        }
+    }
+
     /// `name` is how GStreamer calls it, such as `audio/x-midi-event decoder`.
     pub(crate) fn missing_decoder(self, name: &str) -> String {
         // MIDI holds notes, not sound, so the plugin alone is not enough.
