@@ -139,15 +139,18 @@ export component MainWindow inherits Window {
         list-keys.focus();
     }
 
+    // How far the list is scrolled. Slint counts `content-y` downwards from zero.
+    out property <length> list-offset: -collection.content-y;
+
     public function reveal-cursor() {
         if (root.tracks.length == 0) {
             return;
         }
         let y = root.cursor * root.row-height;
-        if (y < collection.content-y) {
-            collection.content-y = y;
-        } else if (y + root.row-height > collection.content-y + collection.visible-height) {
-            collection.content-y = y + root.row-height - collection.visible-height;
+        if (y < root.list-offset) {
+            collection.content-y = -y;
+        } else if (y + root.row-height > root.list-offset + collection.visible-height) {
+            collection.content-y = collection.visible-height - y - root.row-height;
         }
     }
 
@@ -194,7 +197,7 @@ export component MainWindow inherits Window {
     function open-menu-at-cursor() {
         if (root.tracks.length > 0) {
             root.reveal-cursor();
-            root.open-menu(root.cursor, list-keys.absolute-position.x + 46px, list-keys.absolute-position.y + (root.cursor + 1) * root.row-height - collection.content-y);
+            root.open-menu(root.cursor, list-keys.absolute-position.x + 46px, list-keys.absolute-position.y + (root.cursor + 1) * root.row-height - root.list-offset);
         }
     }
 

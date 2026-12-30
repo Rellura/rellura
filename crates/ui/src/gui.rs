@@ -1149,6 +1149,8 @@ fn connect_selection(ui: &MainWindow, app: &Rc<RefCell<App>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slint::platform::software_renderer::MinimalSoftwareWindow;
+    use slint::platform::{Platform, PlatformError, WindowAdapter};
 
     #[test]
     fn the_desktop_entry_and_the_icon_carry_the_application_id() {
@@ -1216,5 +1218,53 @@ mod tests {
         let length = Nanoseconds::from_secs(200);
         assert_eq!(position_at(0.25, length), Nanoseconds::from_secs(50));
         assert_eq!(progress(Nanoseconds::from_secs(50), length), 0.25);
+    }
+
+    /// Draws into memory, so a test needs no display. Slint keeps the platform per
+    /// thread.
+    struct Offscreen(Rc<MinimalSoftwareWindow>);
+
+    impl Platform for Offscreen {
+        fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    /// A window with 200 tracks in the list.
+    fn long_list() -> MainWindow {
+        let window = MinimalSoftwareWindow::new(Default::default());
+        slint::platform::set_platform(Box::new(Offscreen(window.clone()))).unwrap();
+        let ui = MainWindow::new().unwrap();
+        window.set_size(slint::PhysicalSize::new(1100, 700));
+        let tracks: Vec<Track> = (0..200).map(|_| Track::default()).collect();
+        ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
+        ui.show().unwrap();
+        ui
+    }
+
+    fn offset_after_moving_to(ui: &MainWindow, row: i32) -> f32 {
+        ui.set_cursor(row);
+        ui.invoke_reveal_cursor();
+        ui.get_list_offset()
+    }
+
+    #[test]
+    fn the_list_scrolls_only_to_bring_the_cursor_into_view() {
+        let ui = long_list();
+        assert_eq!(offset_after_moving_to(&ui, 0), 0.0);
+        let below = offset_after_moving_to(&ui, 100);
+        assert!(below > 0.0, "the row further down is not shown: {below}");
+        assert_eq!(offset_after_moving_to(&ui, 100), below, "the list jumped");
+        assert_eq!(
+            offset_after_moving_to(&ui, 99),
+            below,
+            "a visible row moved it"
+        );
+        let above = offset_after_moving_to(&ui, 20);
+        assert!(
+            above > 0.0 && above < below,
+            "row 20 is not at the top: {above}"
+        );
+        assert_eq!(offset_after_moving_to(&ui, 0), 0.0);
     }
 }
