@@ -308,9 +308,10 @@ pub(crate) struct Chosen {
 }
 
 impl Chosen {
-    /// `None` follows the system. Returns false when nothing changes.
+    /// `None` follows the system. Returns false when nothing changes. Choosing a lost
+    /// output again tries it again.
     pub fn choose(&mut self, key: Option<String>) -> bool {
-        if self.key == key {
+        if self.key == key && (self.there || key.is_none()) {
             return false;
         }
         *self = Self {
@@ -341,6 +342,12 @@ impl Chosen {
             }
         }
         self.there && !was_there
+    }
+
+    /// The music was lost there. Headphones that are switched off can stay listed, so
+    /// it counts as gone until a source lists it anew.
+    pub fn lose(&mut self) {
+        self.there = false;
     }
 
     /// Its key, while it is there.
@@ -575,6 +582,27 @@ mod tests {
             look(&[("usb", 2), ("pc", 2)], "pc"),
             Some(OutputChange::Returned)
         );
+    }
+
+    #[test]
+    fn a_lost_choice_that_is_still_listed_does_not_count() {
+        let mut chosen = Chosen::default();
+        chosen.choose(Some("bt".into()));
+        let look = |chosen: &mut Chosen, listed_by| {
+            let mut list = devices(&[("bt", listed_by), ("pc", 2)], "pc");
+            chosen.apply(&mut list);
+            list.into_iter().find(|d| d.is_default).unwrap().key
+        };
+        assert_eq!(look(&mut chosen, 2), "bt");
+        chosen.lose();
+        assert_eq!(look(&mut chosen, 2), "pc");
+        assert_eq!(look(&mut chosen, 1), "pc");
+        assert_eq!(look(&mut chosen, 2), "bt", "it is back");
+        chosen.lose();
+        assert_eq!(look(&mut chosen, 2), "pc");
+        assert!(chosen.choose(Some("bt".into())), "the user wants it again");
+        assert_eq!(look(&mut chosen, 2), "bt");
+        assert!(!chosen.choose(Some("bt".into())));
     }
 
     #[test]

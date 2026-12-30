@@ -81,7 +81,8 @@ sentence. Without a sound font the message is the same.
 - The choice is not saved. After a restart the default of the system counts.
 - In a narrow window the name of the output is hidden, and only the key `a` opens the
   list.
-- Tried on a private sound server with virtual devices, not with real ones.
+- The maintainer tried it with Bluetooth headphones and found that play did not fall
+  back to the default. That is fixed, but only tried with virtual devices so far.
 
 ## Names of the buttons
 

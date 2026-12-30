@@ -582,7 +582,13 @@ impl Worker {
             }
             Request::Resume => match (self.transport.state(), self.current.clone()) {
                 (PlaybackState::Paused, _) => {
+                    let lost = !self.transport.sink_present();
                     self.accept_output();
+                    if lost && self.sink.is_some() && self.parked.is_none() {
+                        // The stream was opened for the lost device. Do not rely on
+                        // the server to take it elsewhere.
+                        self.parked = Some(self.park());
+                    }
                     self.transport.play();
                     self.play_pipeline();
                 }
@@ -759,6 +765,9 @@ impl Worker {
         match change {
             Some(OutputChange::Lost(output)) => {
                 self.returning = None;
+                self.chosen.lose();
+                // Look once more, for the name of the output that counts now.
+                self.outputs_changed.store(true, Ordering::Release);
                 self.transport.sink_lost();
                 if was_playing {
                     self.set_state(gst::State::Paused);
@@ -879,6 +888,7 @@ impl Worker {
         }
         let parked = self.park();
         self.returning = None;
+        self.chosen.lose();
         self.parked = Some(parked);
         self.transport.sink_lost();
         self.publish_state();
