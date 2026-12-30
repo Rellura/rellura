@@ -102,6 +102,8 @@ button that is switched off shows none.
 - `scripts/build-rpm.sh` and `scripts/build-deb.sh` build them, see
   `docs/BUILDING.md`. `scripts/test-package.sh` tries one in a fresh container.
 - The `.deb` is built on Debian 13 and also runs on Ubuntu 26.04.
+- The `.deb` names `rellura@db-rag.de` as its maintainer. The spec has no such
+  field, as Fedora wants it.
 - Libraries that the window loads while it runs are listed by hand in both
   packages. A new version of Slint can need another one.
 - COPR was not tried, because it needs an account.

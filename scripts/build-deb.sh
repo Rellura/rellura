@@ -30,7 +30,7 @@ cat > "$root/DEBIAN/control" <<CONTROL
 Package: rellura
 Version: $version
 Architecture: amd64
-Maintainer: Rellura <https://github.com/Rellura/rellura/issues>
+Maintainer: DB-RAG UG <rellura@db-rag.de>
 Section: sound
 Priority: optional
 Homepage: https://github.com/Rellura/rellura
