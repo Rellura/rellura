@@ -7,6 +7,12 @@ tag=$1
 sh scripts/package-version.sh "$tag" > /dev/null
 version=${tag#v}
 version=${version%-rc.*}
+for fragment in changelog.d/*.md; do
+  [ "$fragment" = changelog.d/README.md ] || [ ! -e "$fragment" ] || {
+    echo "move $fragment into CHANGELOG.md first" >&2
+    exit 1
+  }
+done
 # From the heading of the version to the next one.
 changes=$(awk -v heading="## $version" '
   /^## / { inside = ($0 == heading); next }

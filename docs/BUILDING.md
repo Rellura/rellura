@@ -75,7 +75,8 @@ podman run --rm --security-opt label=disable -v "$PWD:/w:ro" debian:13 sh /w/scr
 ## Release
 
 1. The version in every `Cargo.toml` and a section `## <version>` in
-   `CHANGELOG.md` have to match the tag.
+   `CHANGELOG.md` have to match the tag. Move the entries of `changelog.d` into
+   that section first.
 2. The maintainer pushes a tag, first `v0.1.0-rc.1`, later `v0.1.0`.
 3. `release.yml` builds the packages, tries them on Fedora, Debian, and Ubuntu,
    and prepares a draft with checksums and a proof of origin.

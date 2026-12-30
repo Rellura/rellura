@@ -36,4 +36,16 @@ sh scripts/check.sh                        # everything has to be green
   in the style `feat(ui): …`.
 - Read `docs/adr/0002-engine-port.md` before touching the engine.
 - New text in the window needs English and German, see `docs/BUILDING.md`.
-- At the end, rewrite `docs/HANDOFF.md`. It describes now, not the past.
+- At the end of a session, rewrite `docs/HANDOFF.md`, on a branch of its own and
+  not in feature branches. It describes now, not the past.
+
+## Delivery
+
+Profile: **shipped software** (`delivery-workflow` skill).
+
+- Branch from `origin/main`. Stack on another branch only when the code needs it.
+- A change that users notice adds a file to `changelog.d/`, not to `CHANGELOG.md`.
+- To try several open branches together, merge them into a local `preview`
+  branch. Never push it or merge it anywhere.
+- Never push to `main`, merge with `--admin`, or sign off for the maintainer. The
+  maintainer turns on auto-merge.
