@@ -8,6 +8,7 @@ export struct Track {
     title: string,
     length: string,
     path: string,
+    selected: bool,
 }
 
 component PlayingMark {
@@ -28,17 +29,24 @@ component PlayingMark {
 
 export component TrackRow {
     in property <Track> track;
-    in property <bool> selected;
+    // The keyboard is here, and the row alone does not show it.
+    in property <bool> focused;
     in property <bool> show-path;
     in property <bool> current;
     in property <bool> playing;
-    callback clicked();
+    // With Ctrl and Shift.
+    callback pressed(bool, bool);
+    callback activated();
+    // Where on the row the menu was asked for.
+    callback menu-asked(length, length);
 
     Rectangle {
         y: 1px;
         height: parent.height - 2px;
         border-radius: 10px;
-        background: root.selected ? Theme.raised : (touch.has-hover ? Theme.surface : transparent);
+        background: root.track.selected ? Theme.raised : (touch.has-hover ? Theme.surface : transparent);
+        border-width: root.focused ? 1px : 0px;
+        border-color: Theme.accent;
         animate background {
             duration: Theme.quick;
         }
@@ -64,7 +72,7 @@ export component TrackRow {
         }
         if root.track.artist != "" || root.track.album != "": Text {
             text: root.track.artist + (root.track.album == "" || root.track.artist == "" ? "" : "  ·  ") + root.track.album;
-            color: root.selected ? Theme.soft : Theme.faint;
+            color: root.track.selected ? Theme.soft : Theme.faint;
             font-size: 12px;
             overflow: elide;
         }
@@ -88,8 +96,17 @@ export component TrackRow {
     }
 
     touch := TouchArea {
-        clicked => {
-            root.clicked();
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) {
+                if (event.button == PointerEventButton.left) {
+                    root.pressed(event.modifiers.control, event.modifiers.shift);
+                } else if (event.button == PointerEventButton.right) {
+                    root.menu-asked(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        double-clicked => {
+            root.activated();
         }
     }
 }

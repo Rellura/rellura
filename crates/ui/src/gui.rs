@@ -2,6 +2,7 @@
 //! Slint window. One toolkit. The list is a `ListView`, so only visible rows are built.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -15,8 +16,8 @@ use player_core::{Nanoseconds, PlaybackState};
 use player_engine_gst::{Event, Output, Player, PlayerSnapshot};
 use player_library::{read_details, FileDetails, Library, LibraryError, Scan};
 use slint::{
-    Color, ComponentHandle, Image, Model, ModelRc, ModelTracker, SharedString, Timer, TimerMode,
-    VecModel,
+    Color, ComponentHandle, Image, Model, ModelNotify, ModelRc, ModelTracker, SharedString, Timer,
+    TimerMode, VecModel,
 };
 
 use crate::art::{for_background, tile, Rgb};
@@ -28,6 +29,7 @@ use crate::folder_dialog::choose_folder;
 use crate::location::{locate_collection, open_collection};
 use crate::media_controls::{Command, MediaControls, NowPlaying, Playback, Status};
 use crate::room::{Follow, RoomLight, RoomWatch};
+use crate::selection::{Choose, Selection};
 use crate::settings::Settings;
 use crate::text::Lang;
 
@@ -43,9 +45,27 @@ const QUIET_LIMIT: u32 = 20;
 
 /// The rows the list asks for. Only visible ones are turned into text, so typing
 /// in a large collection does not copy it.
+#[derive(Default)]
 struct ShownTracks {
     catalog: Rc<Vec<ListedTrack>>,
     shown: Rc<Vec<usize>>,
+    /// A copy, so the rows whose look changes can be told apart.
+    selection: RefCell<Selection>,
+    notify: ModelNotify,
+}
+
+impl ShownTracks {
+    /// Draws only the rows again that changed sides. A new model would forget the
+    /// first half of a double click.
+    fn select(&self, selection: &Selection) {
+        let before = self.selection.replace(selection.clone());
+        for (row, index) in self.shown.iter().enumerate() {
+            let id = self.catalog[*index].id;
+            if before.contains(id) != selection.contains(id) {
+                self.notify.row_changed(row);
+            }
+        }
+    }
 }
 
 impl Model for ShownTracks {
@@ -63,12 +83,13 @@ impl Model for ShownTracks {
             title: track.display_title().into(),
             length: track.duration.map(length_text).unwrap_or_default().into(),
             path: track.path.as_str().into(),
+            selected: self.selection.borrow().contains(track.id),
         })
     }
 
-    /// The rows never change. A new filter brings a new model.
+    /// Only the selection changes. A new filter brings a new model.
     fn model_tracker(&self) -> &dyn ModelTracker {
-        &()
+        &self.notify
     }
 }
 
@@ -115,6 +136,10 @@ struct App {
     /// `Rc` because the list model on screen shares both.
     catalog: Rc<Vec<ListedTrack>>,
     shown: Rc<Vec<usize>>,
+    /// The ids of the rows on screen, in their order.
+    rows: Vec<i64>,
+    list: Rc<ShownTracks>,
+    selection: Selection,
     query: String,
     controller: Controller<Player>,
     events: Receiver<Event>,
@@ -135,14 +160,13 @@ struct App {
 
 impl App {
     fn reload(&mut self, ui: &MainWindow) -> Result<(), LibraryError> {
-        let selected = self.selected_track(ui);
         let tracks = self.library.all_tracks()?;
         self.catalog = Rc::new(tracks.into_iter().map(ListedTrack::from).collect());
+        let known: HashSet<i64> = self.catalog.iter().map(|track| track.id).collect();
+        self.selection.retain(|id| known.contains(&id));
         ui.set_collection_empty(self.catalog.is_empty());
         self.show_folders(ui)?;
-        self.show_matches(ui)?;
-        self.select_track(ui, selected);
-        Ok(())
+        self.show_matches(ui)
     }
 
     fn show_folders(&self, ui: &MainWindow) -> Result<(), LibraryError> {
@@ -169,31 +193,11 @@ impl App {
         ui.set_library_status(message.into());
     }
 
-    /// Selects this track if it is on screen, wherever it is now.
-    fn select_track(&self, ui: &MainWindow, id: Option<i64>) {
-        let row =
-            (0..self.shown.len()).find(|row| self.shown_track(*row).map(|track| track.id) == id);
-        if let Some(row) = row.and_then(|row| i32::try_from(row).ok()) {
-            ui.set_selected(row);
-            ui.invoke_reveal_selected();
-        }
-    }
-
-    fn selected_track(&self, ui: &MainWindow) -> Option<i64> {
-        let row = usize::try_from(ui.get_selected()).ok()?;
-        Some(self.shown_track(row)?.id)
-    }
-
     /// Switches between the collection and its likely duplicates.
     fn toggle_duplicates(&mut self, ui: &MainWindow) {
-        let selected = self.selected_track(ui);
         ui.set_duplicates_only(!ui.get_duplicates_only());
-        match self.show_matches(ui) {
-            Ok(()) => {
-                ui.invoke_reveal_selected();
-                self.select_track(ui, selected);
-            }
-            Err(error) => ui.set_library_status(error.to_string().into()),
+        if let Err(error) = self.show_matches(ui) {
+            ui.set_library_status(error.to_string().into());
         }
     }
 
@@ -220,19 +224,50 @@ impl App {
                 .collect()
         };
         self.shown = Rc::new(shown);
-        ui.set_tracks(ModelRc::new(ShownTracks {
+        self.rows = self.shown_tracks().map(|track| track.id).collect();
+        if self.selection.len() == 0 {
+            self.selection.choose(&self.rows, 0, Choose::Only);
+        }
+        self.list = Rc::new(ShownTracks {
             catalog: self.catalog.clone(),
             shown: self.shown.clone(),
-        }));
-        ui.set_selected(0);
-        let count = if ui.get_duplicates_only() {
+            selection: RefCell::new(self.selection.clone()),
+            notify: ModelNotify::default(),
+        });
+        ui.set_tracks(ModelRc::from(self.list.clone()));
+        self.show_selection(ui);
+        self.mark_current(ui);
+        Ok(())
+    }
+
+    /// Changes the selection and draws it.
+    fn select(&mut self, ui: &MainWindow, change: impl FnOnce(&mut Selection, &[i64])) {
+        change(&mut self.selection, &self.rows);
+        self.show_selection(ui);
+    }
+
+    fn show_selection(&self, ui: &MainWindow) {
+        self.list.select(&self.selection);
+        let count = self.selection.len();
+        ui.set_selected_count(i32::try_from(count).unwrap_or(i32::MAX));
+        ui.set_cursor(i32::try_from(self.selection.cursor_row(&self.rows)).unwrap_or(0));
+        ui.invoke_reveal_cursor();
+        let text = if count > 1 {
+            let on_screen = self.rows.iter().filter(|id| self.selection.contains(**id));
+            self.lang.selected(count, count - on_screen.count())
+        } else if ui.get_duplicates_only() {
             self.lang.duplicates(self.shown.len())
         } else {
             self.lang.count(self.shown.len(), self.catalog.len())
         };
-        ui.set_count_text(count.into());
-        self.mark_current(ui);
-        Ok(())
+        ui.set_count_text(text.into());
+    }
+
+    /// The selected tracks in the order of the collection, also those that a search
+    /// hides.
+    fn selected_tracks(&self) -> Vec<ListedTrack> {
+        let selected = |track: &&ListedTrack| self.selection.contains(track.id);
+        self.catalog.iter().filter(selected).cloned().collect()
     }
 
     fn mark_current(&self, ui: &MainWindow) {
@@ -264,10 +299,6 @@ impl App {
             let (art, light) = art_for(track, cover);
             ui.invoke_show_art(art, light);
         }
-    }
-
-    fn shown_track(&self, row: usize) -> Option<&ListedTrack> {
-        self.catalog.get(*self.shown.get(row)?)
     }
 
     fn shown_tracks(&self) -> impl Iterator<Item = &ListedTrack> {
@@ -363,25 +394,42 @@ impl App {
         });
     }
 
-    fn play_shown(&mut self, index: i32) {
-        if let Ok(index) = usize::try_from(index) {
-            let tracks = self.shown_tracks().cloned().collect();
-            self.controller.play_list(tracks, index);
+    fn shown_track(&self, row: usize) -> Option<&ListedTrack> {
+        self.catalog.get(*self.shown.get(row)?)
+    }
+
+    /// Plays the list on screen from this row on.
+    fn play_shown(&mut self, index: usize) {
+        let tracks = self.shown_tracks().cloned().collect();
+        self.controller.play_list(tracks, index);
+    }
+
+    /// Plays several selected tracks alone, or the list from the row of the keyboard.
+    fn play_selection(&mut self) {
+        let row = self.selection.cursor_row(&self.rows);
+        let among = self
+            .rows
+            .get(row)
+            .is_some_and(|id| self.selection.contains(*id));
+        if among && self.selection.len() > 1 {
+            self.controller.play_list(self.selected_tracks(), 0);
+        } else {
+            self.play_shown(row);
         }
     }
 
-    fn toggle(&mut self, selected: i32) {
+    fn toggle(&mut self) {
         if !self.controller.toggle() {
-            self.play_shown(selected);
+            self.play_selection();
         }
     }
 
     /// Does what a media key or the player controls of the desktop ask for.
     fn obey(&mut self, ui: &MainWindow, command: &Command) {
         match *command {
-            Command::PlayPause => self.toggle(ui.get_selected()),
-            Command::Play if !self.controller.is_playing() => self.toggle(ui.get_selected()),
-            Command::Pause if self.controller.is_playing() => self.toggle(ui.get_selected()),
+            Command::PlayPause => self.toggle(),
+            Command::Play if !self.controller.is_playing() => self.toggle(),
+            Command::Pause if self.controller.is_playing() => self.toggle(),
             Command::Play | Command::Pause => {}
             Command::Stop => self.controller.stop(),
             Command::Next => self.controller.next(),
@@ -681,6 +729,9 @@ pub fn run_gui() -> ExitCode {
         library,
         catalog: Rc::default(),
         shown: Rc::default(),
+        rows: Vec::new(),
+        list: Rc::default(),
+        selection: Selection::default(),
         query: String::new(),
         controller: Controller::new(player, lang),
         events,
@@ -855,6 +906,7 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
         })
     };
 
+    connect_selection(ui, app);
     ui.on_filter_edited({
         let (ui, app) = (ui.as_weak(), app.clone());
         move |text| {
@@ -895,7 +947,7 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
             let show = !ui.get_show_paths();
             let mut app = app.borrow_mut();
             ui.set_show_paths(show);
-            ui.invoke_reveal_selected();
+            ui.invoke_reveal_cursor();
             if let Err(error) = app.settings.set_shows_paths(show) {
                 ui.set_library_status(app.lang.setting_not_saved(&error.to_string()).into());
             }
@@ -971,11 +1023,21 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
     });
     ui.on_play_index({
         let act = act.clone();
-        move |index| act(&|app, _| app.play_shown(index))
+        move |index| {
+            act(&|app, _| {
+                if let Ok(index) = usize::try_from(index) {
+                    app.play_shown(index);
+                }
+            });
+        }
     });
     ui.on_play_pause({
         let act = act.clone();
-        move || act(&|app, ui| app.toggle(ui.get_selected()))
+        move || act(&|app, _| app.toggle())
+    });
+    ui.on_play_selection({
+        let act = act.clone();
+        move || act(&|app, _| app.play_selection())
     });
     ui.on_next_track({
         let act = act.clone();
@@ -1005,6 +1067,51 @@ fn connect(ui: &MainWindow, app: &Rc<RefCell<App>>, commands: Receiver<Command>)
     });
     ui.on_volume_changed(move |volume| {
         act(&|app, _| app.controller.set_volume(f64::from(volume)));
+    });
+}
+
+fn connect_selection(ui: &MainWindow, app: &Rc<RefCell<App>>) {
+    // Runs a change of the selection and draws it.
+    let change = {
+        let (ui, app) = (ui.as_weak(), app.clone());
+        Rc::new(move |change: &dyn Fn(&mut Selection, &[i64])| {
+            if let Some(ui) = ui.upgrade() {
+                app.borrow_mut().select(&ui, change);
+            }
+        })
+    };
+    ui.on_choose_row({
+        let change = change.clone();
+        move |row, control, shift| {
+            if let Ok(row) = usize::try_from(row) {
+                let how = Choose::by_mouse(control, shift);
+                change(&|selection, rows| selection.choose(rows, row, how));
+            }
+        }
+    });
+    ui.on_move_cursor({
+        let change = change.clone();
+        move |delta, control, shift| {
+            let how = Choose::by_key(control, shift);
+            change(&|selection, rows| selection.step(rows, delta as isize, how));
+        }
+    });
+    ui.on_toggle_row({
+        let change = change.clone();
+        move || {
+            change(&|selection, rows| {
+                selection.choose(rows, selection.cursor_row(rows), Choose::Toggle);
+            });
+        }
+    });
+    ui.on_select_all({
+        let change = change.clone();
+        move || change(&|selection, rows| selection.all(rows))
+    });
+    ui.on_aim_at(move |row| {
+        if let Ok(row) = usize::try_from(row) {
+            change(&|selection, rows| selection.aim(rows, row));
+        }
     });
 }
 

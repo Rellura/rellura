@@ -1,0 +1,77 @@
+import { Theme } from "theme.slint";
+
+export enum MenuAction { play, select-all }
+
+export struct MenuEntry {
+    action: MenuAction,
+    text: string,
+    // The key that does the same without the menu.
+    key: string,
+}
+
+// The menu of the selected tracks. Slint has one, but it takes its colours from
+// the style of the widgets and not from the theme.
+export component TrackMenu {
+    in property <[MenuEntry]> entries;
+    // The entry the keyboard is on.
+    in-out property <int> current;
+    callback chosen(MenuAction);
+
+    width: 260px;
+    height: root.entries.length * 36px + 12px;
+
+    accessible-role: list;
+
+    Rectangle {
+        background: Theme.raised;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 32px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #000000c0;
+        // A click between two entries does not close the menu.
+        TouchArea { }
+        for entry[index] in root.entries: Rectangle {
+            x: 6px;
+            y: 6px + index * 36px;
+            width: parent.width - 12px;
+            height: 36px;
+            border-radius: 8px;
+            background: index == root.current ? Theme.line : transparent;
+            accessible-role: button;
+            accessible-label: entry.text;
+            accessible-action-default => {
+                root.chosen(entry.action);
+            }
+            Text {
+                x: 12px;
+                width: parent.width - 24px - shortcut.preferred-width - 8px;
+                height: 100%;
+                text: entry.text;
+                color: Theme.ink;
+                font-size: 14px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            shortcut := Text {
+                x: parent.width - self.width - 12px;
+                height: 100%;
+                text: entry.key;
+                color: Theme.soft;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            touch := TouchArea {
+                clicked => {
+                    root.chosen(entry.action);
+                }
+                changed has-hover => {
+                    if (self.has-hover) {
+                        root.current = index;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -8,16 +8,26 @@ and a workflow for the release. The maintainer publishes it, see
 Version 0.2.0 has begun, in the order of [ROADMAP.md](../ROADMAP.md). Done:
 
 - media keys (#23)
+- selecting several tracks, with a menu (#24)
 - where a file is, and its details (#25)
 - likely duplicates (#35)
 - removing a folder (#36)
 - the database in steps (#12)
 
-Selecting several tracks (#24) lies on the branch `select-tracks`, not merged. Play
-next (#38), the file manager (#37), folders (#26), and playlists (#27) need it.
+Play next (#38), the file manager (#37), folders (#26), and playlists (#27) build
+on the selection and can start now.
 
 Changes reach `main` on GitHub only through pull requests with green `check` and
 `signoff`, also for the maintainer.
+
+## Selection
+
+- `crates/ui/src/selection.rs` knows the rows by their id, so a selection survives a
+  search and a scan. The menu is `menu.slint`.
+- Enter plays several selected tracks alone, and one track with the list from there.
+- Tracks that a search hides stay selected. The line above the list counts them.
+- In the window it was tried before the merge with details, duplicates, and
+  removing a folder, not after.
 
 ## Media keys
 

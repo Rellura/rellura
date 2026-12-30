@@ -46,7 +46,9 @@ fn clock(duration: Option<Duration>) -> String {
 fn show(ui: &MainWindow, tracks: &[&ListedTrack], current: usize) {
     let rows: Vec<Track> = tracks
         .iter()
-        .map(|track| Track {
+        .enumerate()
+        .map(|(row, track)| Track {
+            selected: row == current,
             title: track.display_title().into(),
             artist: track.artist.as_str().into(),
             album: track.album.as_str().into(),
@@ -64,7 +66,9 @@ fn show(ui: &MainWindow, tracks: &[&ListedTrack], current: usize) {
     ui.set_position_text("1:32".into());
     ui.invoke_show_art(art, light);
     ui.set_current_row(current as i32);
-    ui.set_selected(current as i32);
+    ui.set_cursor(current as i32);
+    ui.set_selected_count(1);
+    ui.set_menu_open(false);
     ui.set_playing(true);
     ui.set_seekable(true);
     ui.set_progress(0.38);
@@ -330,7 +334,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (_, width, height, set) = &scenes[index];
             ui.window().set_size(LogicalSize::new(*width, *height));
             set(&ui);
-            ui.invoke_reveal_selected();
+            ui.invoke_reveal_cursor();
             step.set(index + 1);
         },
     );

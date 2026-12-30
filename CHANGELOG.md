@@ -6,6 +6,9 @@ Follows [Keep a Changelog](https://keepachangelog.com).
 
 ### Added
 
+- Several tracks can be selected, with Ctrl and Shift, by mouse and keyboard. A
+  right click, the menu key, or Shift and F10 opens a menu to play them or to
+  select all.
 - Media keys, the lock screen, and the player controls of the desktop reach
   Rellura (MPRIS).
 - The key `i` and a button show the details of a file: location, format, sample
@@ -15,6 +18,10 @@ Follows [Keep a Changelog](https://keepachangelog.com).
   artist and nearly the same length. Rellura never deletes one.
 - The settings list the folders of the collection, and each can be removed from it.
   The files stay on the disk.
+
+### Changed
+
+- One click selects a track. A double click or Enter plays it.
 
 ## 0.1.0
 
