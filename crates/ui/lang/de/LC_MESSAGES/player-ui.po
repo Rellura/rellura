@@ -27,6 +27,9 @@ msgstr "Wähle einen Ordner, dann erscheint hier seine Musik."
 msgid "Choose the output"
 msgstr "Ausgabe wählen"
 
+msgid "Ctrl"
+msgstr "Strg"
+
 msgid "Details of the file"
 msgstr "Einzelheiten zur Datei"
 
