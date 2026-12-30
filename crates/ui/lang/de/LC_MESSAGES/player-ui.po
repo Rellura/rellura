@@ -162,8 +162,8 @@ msgstr "Stücke"
 msgid "Untitled"
 msgstr "Ohne Titel"
 
-msgid "Update"
-msgstr "Aktualisieren"
+msgid "Update the collection"
+msgstr "Sammlung aktualisieren"
 
 msgid "Volume"
 msgstr "Lautstärke"

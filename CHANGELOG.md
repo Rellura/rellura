@@ -26,6 +26,7 @@ Follows [Keep a Changelog](https://keepachangelog.com).
   them the player says what is missing. The same goes for other missing plugins.
 - A click on the name of the output, or the key `a`, opens a list to choose another
   one for Rellura only. The rest of the system keeps its output.
+- A button shows its name when the pointer rests on it.
 
 ### Changed
 

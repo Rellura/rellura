@@ -1,0 +1,64 @@
+import { Theme } from "theme.slint";
+
+// What the button under a resting pointer is called. Buttons write it, and the window
+// draws it once above everything else.
+export global Tooltip {
+    in-out property <string> text;
+    // The middle and the edges of the button, in the window.
+    in-out property <length> middle;
+    in-out property <length> top;
+    in-out property <length> bottom;
+    in-out property <bool> shown;
+    // One was shown a moment ago, so the next button does not wait again.
+    in-out property <bool> warm;
+    out property <duration> delay: root.warm ? 60ms : 500ms;
+
+    public function show(text: string, middle: length, top: length, bottom: length) {
+        root.text = text;
+        root.middle = middle;
+        root.top = top;
+        root.bottom = bottom;
+        root.shown = true;
+        root.warm = true;
+    }
+
+    public function hide() {
+        root.shown = false;
+    }
+}
+
+export component TooltipLayer {
+    Timer {
+        interval: 400ms;
+        running: Tooltip.warm && !Tooltip.shown;
+        triggered => {
+            Tooltip.warm = false;
+        }
+    }
+
+    // The button says its name to a screen reader itself.
+    Rectangle {
+        property <bool> fits-below: Tooltip.bottom + 6px + self.height <= root.height - 8px;
+        x: Math.clamp(Tooltip.middle - self.width / 2, 8px, root.width - self.width - 8px);
+        y: self.fits-below ? Tooltip.bottom + 6px : Tooltip.top - self.height - 6px;
+        width: words.preferred-width + 20px;
+        height: 28px;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        background: Theme.raised;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: #00000080;
+        opacity: Tooltip.shown ? 1 : 0;
+        animate opacity {
+            duration: Theme.quick;
+        }
+        words := Text {
+            text: Tooltip.text;
+            color: Theme.ink;
+            font-size: 12px;
+            accessible-role: none;
+        }
+    }
+}
