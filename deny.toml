@@ -7,14 +7,6 @@
 [graph]
 targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 
-[advisories]
-ignore = [
-    # A message on D-Bus can cut the program off from it. Slint 1.19 needs zbus 5,
-    # and there is no fixed version 5. Our own zbus is 6.9, which is fixed.
-    # Remove this once Slint uses a fixed zbus.
-    { id = "RUSTSEC-2026-0724", reason = "only zbus 5 from Slint, no fix available" },
-]
-
 [licenses]
 allow = [
     "GPL-3.0-or-later",

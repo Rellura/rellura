@@ -97,5 +97,3 @@ version is still 1. Playlists (#27) add the next step.
 See the [issues](https://github.com/Rellura/rellura/issues). Playlists need #24
 first, reading M3U needs #11, and packages need #13. USB audio devices (#39) wait
 until the other issues are done.
-`deny.toml` holds an exception for a security advisory that has to go again, see
-#19.
